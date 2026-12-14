@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<NML VERSION="19">
+  <HEAD COMPANY="www.native-instruments.com" PROGRAM="Traktor" />
+  <COLLECTION ENTRIES="4">
+    <ENTRY TITLE="Tema [Remix]" ARTIST="Ñandú">
+      <LOCATION DIR="/:Música ñandú/:Vol// 2/:" FILE="Tema [Remix] ñ.mp3" VOLUME="Disco DJ" VOLUMEID="Disco DJ" />
+      <INFO GENRE="Techno" COMMENT="nota &amp; más" PLAYTIME="400" RANKING="204" />
+      <TEMPO BPM="128.000000" BPM_QUALITY="100" />
+      <MUSICAL_KEY VALUE="21" />
+    </ENTRY>
+    <ENTRY TITLE="Año Nuevo &amp; Co" ARTIST="">
+      <LOCATION DIR="/:Users/:dj/:Música/:" FILE="Año Nuevo &amp; Co.mp3" VOLUME="Macintosh HD" VOLUMEID="Macintosh HD" />
+    </ENTRY>
+    <ENTRY TITLE="Canción" ARTIST="Pablo">
+      <LOCATION DIR="/:Canción/:" FILE="Pista 01.mp3" VOLUME="Disco DJ" VOLUMEID="Disco DJ" />
+      <INFO PLAYTIME="300" />
+      <TEMPO BPM="122.500000" BPM_QUALITY="100" />
+      <MUSICAL_KEY VALUE="11" />
+    </ENTRY>
+    <ENTRY TITLE="Dos tres" ARTIST="Ana">
+      <LOCATION DIR="/:Sets [2026]/:" FILE="Dos tres.mp3" VOLUME="Disco DJ" VOLUMEID="Disco DJ" />
+      <INFO GENRE="House" PLAYTIME="61" RANKING="255" />
+      <TEMPO BPM="140.000000" BPM_QUALITY="100" />
+      <MUSICAL_KEY VALUE="13" />
+    </ENTRY>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE TYPE="FOLDER" NAME="$ROOT">
+      <SUBNODES COUNT="2">
+        <NODE TYPE="FOLDER" NAME="Gigs">
+          <SUBNODES COUNT="1">
+            <NODE TYPE="PLAYLIST" NAME="Apertura">
+              <PLAYLIST ENTRIES="2" TYPE="LIST" UUID="00000000000000000000000000000001">
+                <ENTRY>
+                  <PRIMARYKEY TYPE="TRACK" KEY="Disco DJ/:Canción/:Pista 01.mp3" />
+                </ENTRY>
+                <ENTRY>
+                  <PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:Users/:dj/:Música/:Año Nuevo &amp; Co.mp3" />
+                </ENTRY>
+              </PLAYLIST>
+            </NODE>
+          </SUBNODES>
+        </NODE>
+        <NODE TYPE="PLAYLIST" NAME="Otra">
+          <PLAYLIST ENTRIES="2" TYPE="LIST" UUID="00000000000000000000000000000002">
+            <ENTRY>
+              <PRIMARYKEY TYPE="TRACK" KEY="Disco DJ/:Sets [2026]/:Dos tres.mp3" />
+            </ENTRY>
+            <ENTRY>
+              <PRIMARYKEY TYPE="TRACK" KEY="Disco DJ/:Música ñandú/:Vol// 2/:Tema [Remix] ñ.mp3" />
+            </ENTRY>
+          </PLAYLIST>
+        </NODE>
+      </SUBNODES>
+    </NODE>
+  </PLAYLISTS>
+</NML>

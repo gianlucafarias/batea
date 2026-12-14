@@ -1,5 +1,6 @@
-# Corre las pruebas del backend en un Windows de GitHub, para ver qué falla antes de tener un instalador.
-# Se lanza al subir a la rama «windows-ci» o a mano: Actions → «Pruebas en Windows» → Run workflow.
+# Corre las pruebas del backend en un Windows y en una Mac de GitHub, para ver qué falla antes de tener un instalador
+# y para comprobar que los cambios de Windows no rompen Mac.
+# Se lanza al subir a la rama «windows-ci» o a mano: Actions → «Pruebas en Mac y Windows» → Run workflow.
 #
 # PYTHONUTF8 no se define a propósito: así se ven los errores de codificación que tendría una persona real
 # (Windows usa cp1252 por defecto para abrir archivos de texto).
@@ -7,7 +8,7 @@
 # No corre `python -m batea.selftest`: pide la interfaz compilada (frontend/dist), que acá no se arma,
 # analiza audio en procesos aparte y todavía prueba cosas de macOS (rutas, instalador). Se suma cuando haya build de Windows.
 
-name: Pruebas en Windows
+name: Pruebas en Mac y Windows
 
 on:
   push:
@@ -58,3 +59,30 @@ jobs:
           BATEA_HOME: ${{ runner.temp }}/batea-home
           BATEA_RB_DIR: ${{ runner.temp }}/batea-rb
         run: python -m pytest -q tests/test_audio_export.py
+
+  tests-mac:
+    name: Backend en Mac (Python 3.12)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.12"          # Essentia solo tiene wheels para 3.12 y 3.13
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Entorno (igual que make_dist.sh, más pytest)
+        run: |
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/venv" uv sync --frozen --no-dev --project backend -q
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" -q pytest
+          echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: Pruebas (unittest)
+        working-directory: backend
+        run: '"$PY" -m unittest discover -s tests -v'
+
+      - name: Pruebas de exportación de audio (pytest)
+        working-directory: backend
+        run: '"$PY" -m pytest -q tests/test_audio_export.py'
