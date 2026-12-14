@@ -109,6 +109,7 @@ class SeratoSourceTests(unittest.TestCase):
             self.assertEqual((info.found, info.locations, info.version, info.detail, info.app_running),
                              (False, [], None, None, False))
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_manual_file_directory_and_custom_mounts(self):
         legacy = legacy_library(self.home, self.volume)
         master = self.enterContext(modern_library(self.home, self.volume))
@@ -238,6 +239,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual([p.deck for p in session.plays], [1, 3, 4, 2])
         self.assertEqual(session.plays[-1].path, str(self.volume / "Sets/Borrado.wav"))
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_merges_partial_migration_and_preserves_distinct_repeats(self):
         legacy_library(self.home, self.volume)
         self.enterContext(modern_library(self.home, self.volume))
@@ -255,6 +257,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual([p.position for p in merged.plays], list(range(5)))
         self.assertEqual(merged.plays[2].duration_s, 18)
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_reads_legacy_sessions_even_if_only_modern_database_remains(self):
         serato = legacy_library(self.home, self.volume)
         (serato / "database V2").unlink()

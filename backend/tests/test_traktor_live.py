@@ -225,7 +225,8 @@ class TraktorLiveTests(unittest.TestCase):
             self.assertFalse(stopped["connected"])
             self.assertEqual(stopped["password"], settings["password"])
             self.assertEqual(sock.recv(1), b"")
-        with self.assertRaises(ConnectionRefusedError):
+        # En Windows conectar a un puerto sin oyente reintenta el SYN y termina en timeout en vez de ser rechazado.
+        with self.assertRaises((ConnectionRefusedError, TimeoutError)):
             self.connect(settings).close()
 
 

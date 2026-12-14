@@ -99,6 +99,8 @@ Resultado de la primera corrida: 269 pruebas, 13 fallas y 21 errores. Lo que se 
     `folders.py` parte y une rutas con `/`.
   - `test_nowplaying`: `serato3_session_file` y las 3 `serato4_*` (rutas con `/` raíz y volúmenes `/Volumes`).
   - `test_serato`: `legacy_snapshot_tracks_crates_rules_and_history` y `sqlite_snapshot_includes_wal_assets...` (esperan `"/" + ruta` y nombres NFD).
+  - `test_serato`: `manual_file_directory_and_custom_mounts` (no encuentra `Music/_Serato_/database V2` ni las bibliotecas de `Volumes/<disco>`: el modelo de discos es `/Volumes`),
+    `merges_partial_migration_and_preserves_distinct_repeats` y `reads_legacy_sessions_even_if_only_modern_database_remains` (el cruce entre la base 3.x y la moderna
+    compara rutas con raíz `/`, y en Windows no coinciden los temas).
   - `test_export.NmlTests.test_boot_volume_file_comes_back_identical` (volumen de arranque y formato de ruta del NML).
-- **Sin saltar pero sin confirmar**: en `test_serato.SeratoSourceTests` fallaban por el doble de `subprocess` (corregido) `manual_file_directory_and_custom_mounts`,
-  `merges_partial_migration...`, `reads_legacy_sessions...` y `registry_sync...`; pueden seguir fallando por rutas y habría que saltarlas igual.
+- **Sin confirmar**: `test_serato.SeratoSourceTests.test_registry_sync_...` pasó en la segunda ejecución en Windows.
