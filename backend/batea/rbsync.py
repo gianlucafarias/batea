@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anlz, config, db, features, keys, plataforma, rutas, titles, universe
+from . import anlz, config, db, discos, features, keys, plataforma, titles, universe
 from .sources import importer
 from .jobs import Job
 
@@ -176,7 +176,7 @@ def sync(job: Job) -> dict:
             artwork = _s(t.ImagePath)
             row = dict(
                 rb_id=rid,
-                path=rutas.guardar(_s(t.FolderPath)),
+                path=discos.guardar(_s(t.FolderPath)),
                 title=_s(t.Title),
                 artist=nm("artist", t.ArtistID),
                 album=nm("album", t.AlbumID),

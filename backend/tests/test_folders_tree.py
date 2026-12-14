@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from batea import api_helpers, config, db, discover, folders, jobs
+from batea import api_helpers, config, db, discover, folders, jobs, rutas
+
+g = rutas.guardar      # la forma en que una ruta está en la base (en Mac, la misma)
 
 
 def find(nodes, path):
@@ -51,24 +53,23 @@ class MovedFilesTest(unittest.TestCase):
         """Carpetas (A / B) donde aparece el tema en la lista de la carpeta."""
         with db.conn() as c:
             return {name for name, d in (("A", self.a), ("B", self.b))
-                    if tid in [r["id"] for r in api_helpers.query_tracks(c, f"dir:{d}", {}, use_universe=False)]}
+                    if tid in [r["id"] for r in api_helpers.query_tracks(c, f"dir:{g(str(d))}", {}, use_universe=False)]}
 
     def menu(self):
         """Temas que cuenta el menú de la izquierda en A y en B."""
         with db.conn() as c:
             tree = folders.tree(c, None)
-        return tuple((find(tree, str(d)) or {}).get("c", 0) for d in (self.a, self.b))
+        return tuple((find(tree, g(str(d))) or {}).get("c", 0) for d in (self.a, self.b))
 
     def local_track(self, path):
         with db.conn() as c:
             discover.init(c)
             tid = discover._insert_local(c, str(path), 130)
-            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'track', ?)", (str(path), tid))
+            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'track', ?)", (g(str(path)), tid))
             c.execute("INSERT INTO tags(name, category) VALUES ('Peak', 'vibe')")
             c.execute("INSERT INTO track_tags(track_id, tag_id) VALUES (?, 1)", (tid,))
         return tid
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_local_track_moved_shows_only_in_the_new_folder(self):
         old = self.touch(self.a)
         tid = self.local_track(old)
@@ -82,20 +83,19 @@ class MovedFilesTest(unittest.TestCase):
         self.assertEqual(result["mensaje"], "1 tema movido a Nueva")
         self.assertEqual((self.where(tid), self.menu()), ({"B"}, (0, 1)))
         with db.conn() as c:
-            self.assertEqual(c.execute("SELECT path FROM tracks WHERE id=?", (tid,)).fetchone()[0], str(self.b / "Tema.mp3"))
+            self.assertEqual(c.execute("SELECT path FROM tracks WHERE id=?", (tid,)).fetchone()[0], g(str(self.b / "Tema.mp3")))
             self.assertEqual(c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
             self.assertEqual(c.execute("SELECT tag_id FROM track_tags WHERE track_id=?", (tid,)).fetchall()[0][0], 1)
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (str(old),)).fetchone()[0], 0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (g(str(old)),)).fetchone()[0], 0)
         self.assertEqual(self.scan(self.a)["nuevos"], 0)
         self.assertEqual(self.where(tid), {"B"})
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_rekordbox_copy_row_follows_the_file_and_stale_row_goes_on_refresh(self):
         old = self.touch(self.a)
         with db.conn() as c:
             discover.init(c)
-            tid = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (str(self.root / "Escritorio" / "Tema.mp3"),)).lastrowid
-            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'copy', ?)", (str(old), tid))
+            tid = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (g(str(self.root / "Escritorio" / "Tema.mp3")),)).lastrowid
+            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'copy', ?)", (g(str(old)), tid))
             before = tuple(c.execute("SELECT * FROM tracks WHERE id=?", (tid,)).fetchone())
         self.assertEqual(self.where(tid), {"A"})
 
@@ -105,16 +105,15 @@ class MovedFilesTest(unittest.TestCase):
         self.assertEqual((result["copias"], result["movidos"], result["nuevos"]), (1, 0, 0))
         self.assertEqual((self.where(tid), self.menu()), ({"B"}, (0, 1)))  # la fila vieja de A sigue en la base pero no cuenta
         with db.conn() as c:
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (str(old),)).fetchone()[0], 1)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (g(str(old)),)).fetchone()[0], 1)
 
         self.scan(self.a)
         self.assertEqual(self.where(tid), {"B"})
         with db.conn() as c:
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (str(old),)).fetchone()[0], 0)
-            self.assertEqual(dict(c.execute("SELECT path, state FROM found_files")), {str(self.b / "Tema.mp3"): "copy"})
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (g(str(old)),)).fetchone()[0], 0)
+            self.assertEqual(dict(c.execute("SELECT path, state FROM found_files")), {g(str(self.b / "Tema.mp3")): "copy"})
             self.assertEqual(tuple(c.execute("SELECT * FROM tracks WHERE id=?", (tid,)).fetchone()), before)
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_deleted_file_disappears_from_the_folder_but_the_track_stays(self):
         keep = self.touch(self.a, "Otro.mp3")
         gone = self.touch(self.a)
@@ -129,10 +128,9 @@ class MovedFilesTest(unittest.TestCase):
         with db.conn() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM tracks WHERE id=?", (tid,)).fetchone()[0], 1)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM track_tags WHERE track_id=?", (tid,)).fetchone()[0], 1)
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (str(gone),)).fetchone()[0], 0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (g(str(gone)),)).fetchone()[0], 0)
         self.assertEqual(self.where(tid), set())
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_unicode_names_match_in_either_form(self):
         name = "Ñandú – Café.mp3"
         for form in ("NFC", "NFD"):
@@ -143,22 +141,22 @@ class MovedFilesTest(unittest.TestCase):
                 other = "NFD" if form == "NFC" else "NFC"
                 with db.conn() as c:
                     ids = [c.execute("INSERT INTO tracks(path, source) VALUES (?, 'local')", (p,)).lastrowid
-                           for p in (str(path), str(folder / unicodedata.normalize(other, name)))]
+                           for p in (g(str(path)), g(str(folder / unicodedata.normalize(other, name))))]
                     tree = folders.tree(c, None)
-                    listed = {r["id"] for r in api_helpers.query_tracks(c, f"dir:{folder}", {}, use_universe=False)}
-                self.assertEqual(find(tree, str(folder))["c"], 2)
+                    listed = {r["id"] for r in api_helpers.query_tracks(c, f"dir:{g(str(folder))}", {}, use_universe=False)}
+                self.assertEqual(find(tree, g(str(folder)))["c"], 2)
                 self.assertEqual(listed, set(ids))
 
     def test_disconnected_volume_keeps_showing_what_was_known(self):
-        ghost = "/Volumes/Fantasma/Musica"
+        ghost, ghost_root = ("U:/Musica", "U:") if sys.platform == "win32" else ("/Volumes/Fantasma/Musica", "/Volumes/Fantasma")
         with db.conn() as c:
             discover.init(c)
             tid = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (f"{ghost}/Uno.mp3",)).lastrowid
-            copy = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (str(self.root / "Escritorio" / "Dos.mp3"),)).lastrowid
+            copy = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (g(str(self.root / "Escritorio" / "Dos.mp3")),)).lastrowid
             c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'copy', ?)", (f"{ghost}/Dos.mp3", copy))
         with patch.object(folders, "_volume_mounted", return_value=False), \
                 patch.object(api_helpers, "_volume_mounted", return_value=False), db.conn() as c:
-            node = find(folders.tree(c, None), "/Volumes/Fantasma")
+            node = find(folders.tree(c, None), ghost_root)
             self.assertTrue(node["off"])
             self.assertEqual(node["c"], 2)
             listed = {r["id"] for r in api_helpers.query_tracks(c, f"dir:{ghost}", {}, use_universe=False)}
@@ -166,7 +164,7 @@ class MovedFilesTest(unittest.TestCase):
 
         with patch.object(folders, "_volume_mounted", return_value=True), \
                 patch.object(api_helpers, "_volume_mounted", return_value=True), db.conn() as c:
-            self.assertIsNone(find(folders.tree(c, None), "/Volumes/Fantasma"))  # conectado y sin los archivos: ya no están
+            self.assertIsNone(find(folders.tree(c, None), ghost_root))  # conectado y sin los archivos: ya no están
             self.assertEqual(api_helpers.query_tracks(c, f"dir:{ghost}", {}, use_universe=False), [])
 
     def test_unreadable_folder_counts_as_missing(self):

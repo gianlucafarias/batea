@@ -11,17 +11,15 @@ from __future__ import annotations
 
 import json
 import os
-import plistlib
 import re
 import sqlite3
-import subprocess
 import threading
 import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, jobs, plataforma, rutas
+from . import config, db, discos, jobs, plataforma, rutas
 from .api_helpers import is_online, reset_online_cache
 from .jobs import Job
 
@@ -42,6 +40,7 @@ SKIP_NAMES = {"Library", "Applications", "node_modules", "__pycache__", "site-pa
               "Cache", "Caches", "cache", "Temp", "tmp"}
 SKIP_NAMES_WINDOWS = {"windows", "program files", "program files (x86)", "programdata", "appdata", "$recycle.bin",
                       "system volume information"}      # solo en Windows (en Mac una carpeta así no se saltea); sin distinguir mayúsculas
+SOLO_EN_LA_NUBE = 0x400000 | 0x1000      # Windows: FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE (OneDrive «solo en línea»)
 SKIP_SUFFIXES = (".app", ".bundle", ".framework", ".photoslibrary", ".musiclibrary", ".logicx", ".band", ".tvlibrary")
 
 SCHEMA = """
@@ -61,9 +60,9 @@ CREATE TABLE IF NOT EXISTS ignored_folders (
 
 def _n(s: str) -> str:
     """Forma en que una ruta entra a la base (único punto de entrada de este módulo).
-    macOS: NFC. Windows: `rutas.guardar` y los nombres tal como los devolvió el sistema (NTFS y exFAT distinguen NFC de NFD)."""
+    macOS: NFC. Windows: `discos.guardar` (`rutas.guardar` y la letra actual del disco) y los nombres tal como los devolvió el sistema (NTFS y exFAT distinguen NFC de NFD)."""
     if plataforma.ES_WINDOWS:
-        return rutas.guardar(s)
+        return discos.guardar(s)
     return unicodedata.normalize("NFC", s)
 
 
@@ -76,54 +75,21 @@ def init(c) -> None:
 
 
 # ---------------------------------------------------------------- dónde buscar
-def readonly_images(info: bytes) -> set[str]:
-    """Puntos de montaje de las imágenes de disco de solo lectura, según `hdiutil info -plist`."""
-    try:
-        images = plistlib.loads(info).get("images", [])
-    except Exception:
-        return set()
-    return {e["mount-point"] for img in images if not img.get("writeable", True)
-            for e in img.get("system-entities", []) if e.get("mount-point")}
+readonly_images = plataforma.imagenes_solo_lectura
 
 
-_images: tuple[tuple[str, ...], set[str]] = ((), set())
-
-
-def _installer_volumes(vols: list[str]) -> set[str]:
-    """Instaladores (.dmg) abiertos. Se pregunta solo cuando cambian los discos montados."""
-    global _images
-    key = tuple(vols)
-    if key != _images[0]:
-        try:
-            found = readonly_images(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True, timeout=10).stdout)
-        except (OSError, subprocess.SubprocessError):
-            found = set()
-        _images = (key, found)
-    return _images[1]
+def _externos() -> list[plataforma.Disco]:
+    """Discos donde se busca música sola: todos menos el del sistema y las unidades de red (que pueden tardar mucho en responder)."""
+    return [d for d in plataforma.discos() if not d.es_sistema and d.tipo != "red"]
 
 
 def roots() -> list[Path]:
-    out = [config.HOME]
-    try:
-        vols = sorted(os.listdir("/Volumes"))
-    except OSError:
-        vols = []
-    installers = _installer_volumes(vols) if vols else set()
-    for v in vols:
-        p = Path("/Volumes") / v
-        try:
-            if p.resolve() == Path("/") or not p.is_dir() or not os.access(p, os.R_OK):
-                continue
-        except OSError:
-            continue
-        if str(p) in installers or "timemachine" in v.lower() or v.startswith("com.apple") or (p / "Backups.backupdb").exists():
-            continue
-        out.append(p)
-    return out
+    return [config.HOME, *(Path(d.raiz) for d in _externos())]
 
 
 def volumes() -> set[str]:
-    return {str(p) for p in roots()[1:]}
+    """Discos externos conectados, para detectar cambios. En Windows cuenta también el número de serie: cambiar un disco por otro en la misma letra es un cambio."""
+    return {f"{d.raiz} {d.serie}".strip() for d in _externos()}
 
 
 def _skip_dir(name: str) -> bool:
@@ -177,6 +143,8 @@ def walk(paths: list[Path], ignored: list[str], job: Job | None = None, *, scope
                 try:
                     st = os.stat(p)
                 except OSError:
+                    continue
+                if getattr(st, "st_file_attributes", 0) & SOLO_EN_LA_NUBE:      # leerlo lo bajaría de la nube
                     continue
                 out.append((_n(p), st.st_size, st.st_mtime))
     return out
@@ -292,7 +260,7 @@ def _insert_local(c, path: str, duration: float | None) -> int:
         return existing
     cur = c.execute(
         "INSERT INTO tracks(path, title, artist, duration, filetype, source, date_added) VALUES (?,?,?,?,?, 'local', ?)",
-        (rutas.guardar(path), title, artist, duration, Path(path).suffix.lower().lstrip("."), file_date(path)),
+        (discos.guardar(path), title, artist, duration, Path(path).suffix.lower().lstrip("."), file_date(path)),
     )
     return cur.lastrowid
 
@@ -501,7 +469,7 @@ def folders(c) -> dict:
     return {
         "folders": sorted(groups.values(), key=lambda g: (-g["count"], g["folder"])),
         "ignored": [r[0] for r in c.execute("SELECT path FROM ignored_folders ORDER BY path")],
-        "roots": [str(r) for r in roots()],
+        "roots": [rutas.guardar(str(r)) for r in roots()],
         "copies": copies,
         "samples": samples,
         "last": json.loads(last) if last else None,
@@ -565,8 +533,10 @@ def watch(delay: float = 4.0, every: float = 6.0) -> None:
     def loop() -> None:
         time.sleep(delay)
         armed = False                      # ya hizo la búsqueda inicial desde que se activó
+        discos.actualizar()
         before = volumes()
         while True:
+            discos.actualizar()            # Windows: anota los discos y corrige la letra de los que cambiaron (no hace nada si hay una importación en curso)
             if not enabled():
                 armed = False              # si se vuelve a activar, empieza de nuevo con una búsqueda
                 time.sleep(2)

@@ -503,3 +503,34 @@ Estas cuatro reglas ganan sobre lo que dice el plan de arriba.
 3. **Las letras de unidad nunca se escriben a mano en el código.** Batea reconocerá los discos por su número de serie y se adaptará solo a los cambios de letra (bloque C).
    Nada del bloque B supone una letra fija.
 4. **`D:` sin barra significa «la carpeta actual en D» en Windows.** Cualquier función que devuelva la raíz de un disco para tocar el disco devuelve `D:/` (`rutas.raiz_disco`).
+
+---
+
+## Bloque C: cambio de letra automático
+
+Decisión del usuario (reemplaza el «solo avisar» de 3.2 y el paso 11): Batea se adapta solo a cualquier disco; las letras nunca las escribimos nosotros.
+Si el mismo SSD (mismo número de serie) vuelve con otra letra, Batea arregla su librería sin botón y sin preguntar. Todo esto es solo Windows; en Mac no corre nada de esto.
+
+**Qué hay**
+- `plataforma.discos()` → `Disco(raiz, letra, etiqueta, serie, tipo, es_sistema)`. Windows: `GetLogicalDrives` + `GetDriveTypeW` + `GetVolumeInformationW` (ctypes, solo en Windows) con `SetErrorMode(SEM_FAILCRITICALERRORS)`.
+  `raiz` siempre `D:/`. Se listan los discos fijos, extraíbles y de red que responden; CD, discos RAM y letras sin raíz no. Los de red no se consultan (pueden tardar) ni entran en la búsqueda automática ni en la vigilancia.
+  Externo = todo menos `%SystemDrive%`. Mac: la lista de `/Volumes` de antes (`discover.roots/volumes` salen de ahí, mismo resultado).
+- Tabla `discos(serie PK, etiqueta, letra, visto)`, creada solo en Windows (`db.init` → `discos.crear_tabla`). `letra` es la letra bajo la que están las rutas de ese disco en la base.
+  Un disco nuevo se anota con su letra de hoy. `leer()` la actualiza al abrir la app (`api.py`) y en cada vuelta del hilo `discover.watch`. `discover.volumes()` en Windows cuenta (letra, serie): cambiar un disco por otro en la misma letra es un cambio.
+- Presencia (`api_helpers._volume_mounted` → `discos.presente`): la letra existe (máscara de `GetLogicalDrives`, sin tocar el disco) y, si la letra está en `discos`, el número de serie de hoy es uno de los que la tienen; si no, desconectado.
+  Si dos discos recuerdan la misma letra (uno desconectado y otro nuevo), manda el que está conectado: los archivos del desconectado se ven como «falta el archivo» hasta que vuelva (límite de que las rutas lleven la letra).
+
+**La corrección (`discos.corregir`, hilo de `watch`)**
+- Cuando un serie recordado con `letra = D:` está hoy en `F:`, hace `db.backup()` (una por disco) y reescribe `D:/…` por `F:/…` en `tracks.path`, `found_files.path` e `ignored_folders.path`,
+  pero solo si el archivo o carpeta existe en `F:` (así no se mezclan con las filas de otro disco que tuvo la `D:`) y no existe ya otra fila con esa ruta (no se funde nada ni salta la restricción de unicidad).
+  Lo que no está en `F:` queda como estaba. También acompaña `track_quality.path` de esos temas: ese campo se compara con la ruta del tema, y si no cambiara se volvería a medir la calidad de todo el disco.
+- Después pone `discos.letra = F:`, limpia el caché de presencia, lo escribe en el log (`Batea.log`) y guarda en `meta` la clave `discos_ultima_correccion` (JSON: `etiqueta`, `de`, `a`, `filas`, `fecha`) para que la pantalla (bloque F) pueda decir «Tu disco X ahora es F:».
+- Un solo arreglo a la vez (un candado) y nunca con una importación de rekordbox en curso (`jobs.running("sync")`, la misma regla de `watch`): queda para la vuelta siguiente.
+- No se tocan, a propósito: `anlz_dir` y `artwork` (carpetas de datos de rekordbox y la caché de Batea, no están en el disco que se movió) y `track_sources.path_raw` (copia de la ruta tal como la guarda cada programa; se compara con lo que ese programa manda).
+- Dos discos que se intercambian las letras se arreglan uno detrás del otro con la misma regla (se reescribe solo lo que existe en la letra nueva).
+
+**Letras viejas que llegan de afuera (`discos.guardar` = `rutas.guardar` + `discos.alinear`)**
+- rekordbox o Traktor pueden seguir mandando `D:/x` cuando el disco ya está en `F:`. En las mismas entradas de siempre (`discover._n`, `sources/base.py`, `rbsync.py`, `nowplaying`, `analysis._store`, `main.py`)
+  la ruta se guarda como `F:/x` si `D:` no tiene ese disco (no está o tiene otro), el disco que recordaba la `D:` está hoy en `F:`, `F:/x` existe y `D:/x` no.
+- Para que siga valiendo después de corregir, la letra vieja queda en `meta` (`discos_viejas`: letra → serie). El mapa vive en memoria (`discos._viejas`); sin letras viejas activas `alinear` devuelve la ruta sin hacer nada.
+- `rutas.py` sigue puro y las consultas `WHERE path=?` no cambian (el índice `idx_tracks_path` sigue sirviendo).

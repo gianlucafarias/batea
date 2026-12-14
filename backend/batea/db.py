@@ -12,7 +12,7 @@ import unicodedata
 from contextlib import contextmanager
 from typing import Iterator
 
-from . import config, rutas
+from . import config, discos, rutas
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -347,6 +347,7 @@ def init() -> None:
         pass
     with conn() as c:
         c.executescript(SCHEMA)
+        discos.crear_tabla(c)      # solo en Windows; la base de Mac no cambia
         for table, col, decl in MIGRATIONS:
             cols = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             if col not in cols:

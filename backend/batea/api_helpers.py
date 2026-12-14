@@ -9,7 +9,7 @@ import sqlite3
 from functools import lru_cache
 from typing import Any
 
-from . import keys, quality, universe
+from . import discos, keys, plataforma, quality, rutas, universe
 from .sources.base import KINDS
 
 VIRTUAL_CRATES = {
@@ -162,7 +162,8 @@ class FileCheck:
         self._dirs: dict[str, set[str]] = {}
 
     def exists(self, path: str) -> bool:
-        if path.startswith("/Volumes/") and not _volume_mounted("/".join(path.split("/")[:3])):
+        vol = rutas.raiz_disco(path)
+        if vol and not _volume_mounted(vol):
             return True
         d, name = os.path.split(path)
         names = self._dirs.get(d)
@@ -288,16 +289,18 @@ def attach_tags(c: sqlite3.Connection, rows: list[dict]) -> None:
 
 @lru_cache(maxsize=64)
 def _volume_mounted(vol: str) -> bool:
+    """¿Está conectado el disco de esa raíz (`rutas.raiz_disco`)? Windows: ver `discos.presente`."""
+    if plataforma.ES_WINDOWS:
+        return discos.presente(vol)
     return os.path.isdir(vol)
 
 
 def is_online(path: str | None) -> bool:
     if not path:
         return False
-    if path.startswith("/Volumes/"):
-        vol = "/".join(path.split("/")[:3])
-        if not _volume_mounted(vol):
-            return False
+    vol = rutas.raiz_disco(path)
+    if vol and not _volume_mounted(vol):
+        return False
     return os.path.exists(path)
 
 
@@ -326,7 +329,7 @@ def mark_online(c: sqlite3.Connection, rows: list[dict]) -> None:
         alt.setdefault(rid, p)
     for r in off:
         p = alt.get(r["id"])
-        if p and (not p.startswith("/Volumes/") or _volume_mounted("/".join(p.split("/")[:3]))):
+        if p and (not (vol := rutas.raiz_disco(p)) or _volume_mounted(vol)):
             r["online"] = True
 
 

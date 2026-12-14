@@ -35,10 +35,10 @@ class JsApi:
     def pick_folder(self) -> str | None:
         import webview
 
-        from . import rutas
+        from . import discos
 
         res = self.window.create_file_dialog(webview.FileDialog.FOLDER)
-        return rutas.guardar(res[0]) if res else None
+        return discos.guardar(res[0]) if res else None
 
     def pick_file(self) -> str | None:
         """Elegir un archivo (collection.nml, master.sqlite…): mismo formato que pick_folder."""
@@ -50,10 +50,10 @@ class JsApi:
 
 def on_drop(e: dict) -> list[str]:
     """Archivos o carpetas soltados sobre la ventana: Batea los trae (aunque estén en una carpeta ignorada)."""
-    from . import discover, rutas
+    from . import discos, discover
 
     files = (e.get("dataTransfer") or {}).get("files") or []
-    paths = [rutas.guardar(f.get("pywebviewFullPath")) for f in files if f.get("pywebviewFullPath")]
+    paths = [discos.guardar(f.get("pywebviewFullPath")) for f in files if f.get("pywebviewFullPath")]
     if paths:
         discover.start(paths)
     return paths

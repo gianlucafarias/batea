@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .. import rutas
+from .. import discos
 
 # kinds conocidos; el orden es la precedencia por defecto al elegir qué valor mostrar
 KINDS = ("rekordbox", "traktor", "serato", "engine", "vdj")
@@ -88,7 +88,7 @@ class SrcTrack:
     grid: list[GridMarker] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        self.path = rutas.guardar(self.path)    # único punto por donde entran a la base las rutas de Traktor, Serato y demás
+        self.path = discos.guardar(self.path)    # único punto por donde entran a la base las rutas de Traktor, Serato y demás
 
 
 @dataclass
@@ -118,7 +118,7 @@ class SrcPlay:
     key_camelot: str | None = None
 
     def __post_init__(self) -> None:
-        self.path = rutas.guardar(self.path)
+        self.path = discos.guardar(self.path)
 
 
 @dataclass

@@ -33,10 +33,23 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - `backend/batea/rutas.py`: funciones puras que guardan y comparan rutas (`guardar`, `clave`, `partir_raiz`, `raiz_disco`, `nativa`). Plan y decisiones: `docs/windows-etapa2.md`.
 - Toda ruta que entra a la base pasa por `rutas.guardar`: en Windows queda `D:/Música/x.mp3`; en macOS no cambia nada.
 
+### Etapa 2, bloque C (discos y árbol de carpetas)
+- `plataforma.discos()` lista los discos conectados (`Disco(raiz, letra, etiqueta, serie, tipo, es_sistema)`). Windows: `GetLogicalDrives`, `GetDriveTypeW` y `GetVolumeInformationW` con `ctypes`
+  (con `SetErrorMode(SEM_FAILCRITICALERRORS)`: un lector vacío no muestra «Inserte un disco»). La raíz es siempre `D:/`. Las unidades de red se listan pero no se les pregunta nada y no entran en la búsqueda automática.
+  macOS: la misma lista de `/Volumes` de siempre (el código pasó de `discover.py` a `plataforma.py` sin cambios).
+- `backend/batea/discos.py` y la tabla `discos(serie, etiqueta, letra, visto)` (solo en Windows) reconocen cada disco por su número de serie.
+  Si el mismo disco vuelve con otra letra, Batea corrige sus rutas solo, sin preguntar: ver «Bloque C: cambio de letra automático» en `docs/windows-etapa2.md`.
+- Presencia (`is_online`, `FileCheck`, `mark_online`): en Windows la letra tiene que existir y, si Batea recuerda qué disco la usa, el número de serie tiene que coincidir. macOS: la lógica de `/Volumes` de siempre.
+- El árbol de carpetas muestra los discos como `Etiqueta (D:)` (`Disco (D:)` sin etiqueta; desconectados, con la etiqueta recordada) y la carpeta personal como `Tu PC` (en Mac sigue `Tu Mac`).
+  En el disco del sistema solo se muestra la carpeta personal.
+- La búsqueda de música saltea los archivos de OneDrive «solo en línea» (no los descarga) y detecta discos nuevos con la lista de `plataforma.discos()`.
+- Pruebas: `tests/test_discos.py` (discos simulados con carpetas temporales, equivalencia con macOS y pruebas con discos reales solo en Windows).
+  Vuelven las 4 de `test_folders_tree.MovedFilesTest`. Siguen saltadas 10 pruebas (bloques de rekordbox, Traktor y Serato).
+
 ## Qué falta
 
-- Rutas: todo lo que arma o parte rutas con `/` y las que empiezan con `/Volumes` (descubrir discos, carpetas, comprobar si un disco está conectado,
-  nombres de volumen en la exportación a Traktor, `sources/traktor.py` y `sources/serato.py`) hay que pasarlo a letras de unidad.
+- Rutas: lo que falta de la etapa 2 es la exportación a rekordbox, Traktor y M3U, `sources/traktor.py`, `sources/serato.py`, `setplan._disk_of`, `links.py` y el frontend
+  (hay que reconocer `D:/...` y `Etiqueta (D:)`; el aviso «Tu disco X ahora es F:» sale del registro `discos_ultima_correccion` y todavía no tiene pantalla).
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
 - `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
@@ -98,9 +111,7 @@ Resultado de la primera corrida: 269 pruebas, 13 fallas y 21 errores. Lo que se 
 - **Pruebas corregidas** (no era Batea): `with sqlite3.connect(...)` no cierra la conexión y Windows no deja borrar el archivo abierto
   (ahora `closing(...)`); el doble de `subprocess` de `test_serato` no traía `CompletedProcess`; `test_plataforma.WindowsTests` comparaba rutas
   como texto con `/` (en Windows `str(Path)` usa `\`) y parcheaba `os.nice`, que no existe en Windows; el M3U comparaba rutas relativas con `/`.
-- **Pruebas que se saltan en Windows hasta la etapa 2** (`@unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")`):
-  - `test_folders_tree.MovedFilesTest`: las 4 que usan `dir:` (`local_track_moved`, `rekordbox_copy_row`, `deleted_file`, `unicode_names`);
-    `folders.py` parte y une rutas con `/`.
+- **Pruebas que se saltan en Windows hasta la etapa 2** (`@unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")`; las 4 de `test_folders_tree.MovedFilesTest` ya volvieron en el bloque C):
   - `test_nowplaying`: `serato3_session_file` y las 3 `serato4_*` (rutas con `/` raíz y volúmenes `/Volumes`).
   - `test_serato`: `legacy_snapshot_tracks_crates_rules_and_history` y `sqlite_snapshot_includes_wal_assets...` (esperan `"/" + ruta` y nombres NFD).
   - `test_serato`: `manual_file_directory_and_custom_mounts` (no encuentra `Music/_Serato_/database V2` ni las bibliotecas de `Volumes/<disco>`: el modelo de discos es `/Volumes`),

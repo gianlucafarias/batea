@@ -7,10 +7,12 @@ No importa nada de Batea para poder usarse desde cualquier módulo.
 from __future__ import annotations
 
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ES_MAC = sys.platform == "darwin"
@@ -279,3 +281,133 @@ def reemplazar(tmp, destino) -> None:
             if intento == 5:
                 raise
             time.sleep(0.05 * (intento + 1))
+
+
+# ------------------------------------------------------------------ discos
+VOLUMES_DIR = "/Volumes"      # macOS: donde aparecen los discos externos (las pruebas lo cambian por una carpeta temporal)
+
+
+@dataclass(frozen=True)
+class Disco:
+    """Un disco que se puede mirar. `raiz` es la ruta para tocarlo: `/Volumes/X` en macOS, `D:/` (con barra) en Windows.
+
+    `letra` (`D:`) y `serie` (número de serie del volumen, en hexadecimal) solo existen en Windows.
+    `tipo`: fijo, extraible o red. `es_sistema`: el disco donde está Windows (en macOS el del sistema no se lista)."""
+    raiz: str
+    letra: str
+    etiqueta: str
+    serie: str
+    tipo: str
+    es_sistema: bool
+
+
+def nombre_equipo() -> str:
+    """Cómo se llama en pantalla la carpeta personal."""
+    return "Tu PC" if ES_WINDOWS else "Tu Mac"
+
+
+def imagenes_solo_lectura(info: bytes) -> set[str]:
+    """Puntos de montaje de las imágenes de disco de solo lectura, según `hdiutil info -plist`."""
+    try:
+        images = plistlib.loads(info).get("images", [])
+    except Exception:
+        return set()
+    return {e["mount-point"] for img in images if not img.get("writeable", True)
+            for e in img.get("system-entities", []) if e.get("mount-point")}
+
+
+_images: tuple[tuple[str, ...], set[str]] = ((), set())
+
+
+def _instaladores(vols: list[str]) -> set[str]:
+    """Instaladores (.dmg) abiertos. Se pregunta solo cuando cambian los discos montados."""
+    global _images
+    key = tuple(vols)
+    if key != _images[0]:
+        try:
+            found = imagenes_solo_lectura(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True, timeout=10).stdout)
+        except (OSError, subprocess.SubprocessError):
+            found = set()
+        _images = (key, found)
+    return _images[1]
+
+
+def _discos_mac() -> list[Disco]:
+    """Todo lo que haya en /Volumes salvo el arranque, Time Machine, instaladores `.dmg` y `com.apple*`."""
+    try:
+        vols = sorted(os.listdir(VOLUMES_DIR))
+    except OSError:
+        vols = []
+    installers = _instaladores(vols) if vols else set()
+    out = []
+    for v in vols:
+        p = Path(VOLUMES_DIR) / v
+        try:
+            if p.resolve() == Path("/") or not p.is_dir() or not os.access(p, os.R_OK):
+                continue
+        except OSError:
+            continue
+        if str(p) in installers or "timemachine" in v.lower() or v.startswith("com.apple") or (p / "Backups.backupdb").exists():
+            continue
+        out.append(Disco(str(p), "", v, "", "fijo", False))
+    return out
+
+
+_TIPOS_WINDOWS = {2: "extraible", 3: "fijo", 4: "red"}      # GetDriveTypeW; lo demás (CD, disco RAM, sin raíz) no cuenta
+_error_mode_fijado = False
+
+
+def _kernel32():
+    import ctypes      # solo en Windows
+    return ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+def letras_montadas() -> set[str]:
+    """Letras de unidad que existen ahora (`{"C:", "D:"}`), sin leer ningún disco (máscara de GetLogicalDrives)."""
+    mascara = _kernel32().GetLogicalDrives()
+    return {f"{chr(65 + i)}:" for i in range(26) if mascara >> i & 1}
+
+
+def _info_volumen(letra: str) -> tuple[str, str] | None:
+    """(etiqueta, número de serie en hexadecimal) del volumen, o None si no responde (lector de tarjetas vacío)."""
+    import ctypes
+    from ctypes import wintypes
+    etiqueta = ctypes.create_unicode_buffer(261)
+    serie = wintypes.DWORD()
+    if not _kernel32().GetVolumeInformationW(letra + "\\", etiqueta, 261, ctypes.byref(serie), None, None, None, 0):
+        return None
+    return etiqueta.value, f"{serie.value:08X}"
+
+
+def serie_de(letra: str) -> str | None:
+    """Número de serie del volumen que hay hoy en esa letra (`D:`); None si no responde. Solo Windows."""
+    info = _info_volumen(letra)
+    return info[1] if info else None
+
+
+def _discos_windows() -> list[Disco]:
+    global _error_mode_fijado
+    k = _kernel32()
+    if not _error_mode_fijado:      # sin cuadro «Inserte un disco» al preguntar por un lector vacío
+        k.SetErrorMode(k.SetErrorMode(0) | 0x0001)       # SEM_FAILCRITICALERRORS
+        _error_mode_fijado = True
+    sistema = os.environ.get("SystemDrive", "C:").upper()
+    out = []
+    for letra in sorted(letras_montadas()):
+        tipo = _TIPOS_WINDOWS.get(k.GetDriveTypeW(letra + "\\"))
+        if tipo is None:
+            continue
+        if tipo == "red":      # un disco de red caído puede tardar segundos en responder: no se le pregunta nada
+            etiqueta = serie = ""
+        else:
+            info = _info_volumen(letra)
+            if info is None:
+                continue
+            etiqueta, serie = info
+        out.append(Disco(letra + "/", letra, etiqueta, serie, tipo, letra == sistema))
+    return out
+
+
+def discos() -> list[Disco]:
+    """Los discos conectados ahora. macOS: los de /Volumes (los mismos que siempre buscó Batea). Windows: cada letra con un volumen que responde."""
+    return _discos_windows() if ES_WINDOWS else _discos_mac()

@@ -22,7 +22,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta
 
-from . import config, nowplaying_serato, plataforma, rbsync, recommend, rutas
+from . import config, discos, nowplaying_serato, plataforma, rbsync, recommend
 from .api_helpers import is_online, mark_online, real_path
 from .live_base import LiveReading, PlayRef
 
@@ -60,7 +60,7 @@ def open_audio_files(pid: int) -> list[str]:
     files = []
     for p in rutas_abiertas:
         if os.path.splitext(p)[1].lower() in config.AUDIO_EXTS and not p.startswith(IGNORE_PREFIXES):
-            p = rutas.guardar(p)     # psutil en Windows entrega `\\?\D:\x` o `D:\x`: se guarda como en la base
+            p = discos.guardar(p)     # psutil en Windows entrega `\\?\D:\x` o `D:\x`: se guarda como en la base
             if p not in files:
                 files.append(p)
     return files
@@ -106,7 +106,7 @@ def _history() -> tuple[list[str], str | None]:
 
 # ------------------------------------------------------------------ Batea
 def _track_for_path(c: sqlite3.Connection, p: str) -> int | None:
-    p = rutas.guardar(p)
+    p = discos.guardar(p)
     # en Windows NFC y NFD son archivos distintos: solo la ruta tal como la devolvió el sistema
     variantes = (p,) if plataforma.ES_WINDOWS else (p, unicodedata.normalize("NFC", p), unicodedata.normalize("NFD", p))
     for v in dict.fromkeys(variantes):

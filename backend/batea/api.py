@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, analysis, anlz, config, cues, db, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, setinsights, setplan, universe, updater, timeline, updates, wave2
+from . import agents, analysis, anlz, config, cues, db, discos, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, setinsights, setplan, universe, updater, timeline, updates, wave2
 from .audio_export import router as audio_export_router
 from .sources import registry
 from .sources.base import KINDS, LABELS
@@ -24,6 +24,7 @@ from .api_helpers import (
 app = FastAPI(title="Batea")
 app.include_router(audio_export_router)
 db.init()
+discos.leer()      # Windows: qué discos hay y cómo se llamaban, antes de la primera consulta
 with db.conn() as _c:
     discover.init(_c)
 

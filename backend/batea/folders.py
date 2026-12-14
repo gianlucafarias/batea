@@ -12,18 +12,36 @@ import re
 import sqlite3
 from pathlib import Path
 
-from . import universe
+from . import discos, plataforma, rutas, universe
 from .api_helpers import FileCheck, _volume_mounted
 
 HOME = str(Path.home())
 
 
+def _home() -> str:
+    return rutas.guardar(HOME) if plataforma.ES_WINDOWS else HOME
+
+
+def _root_windows(d: str) -> tuple[str, str] | None:
+    """La carpeta personal (`Tu PC`) o un disco que no es el del sistema (`Etiqueta (D:)`). En el del sistema solo se muestra la carpeta personal."""
+    home = _home()
+    k, kh = rutas.clave(d), rutas.clave(home)
+    if k == kh or k.startswith(kh + "/"):
+        return home, plataforma.nombre_equipo()
+    raiz, _ = rutas.partir_raiz(d)
+    if len(raiz) == 2 and raiz[1] == ":" and not discos.es_sistema(raiz):
+        return raiz, discos.nombre(raiz)
+    return None
+
+
 def _root(d: str) -> tuple[str, str] | None:
+    if plataforma.ES_WINDOWS:
+        return _root_windows(d)
     if d.startswith("/Volumes/"):
         parts = d.split("/")
         return "/".join(parts[:3]), parts[2]
     if d == HOME or d.startswith(HOME + "/"):
-        return HOME, "Tu Mac"
+        return HOME, plataforma.nombre_equipo()
     return None
 
 
@@ -46,6 +64,12 @@ def _out(node: dict, is_root: bool = False) -> dict:
     if kids:
         res["k"] = [_out(k) for k in kids]
     return res
+
+
+def _desconectado(raiz: str, home: str) -> bool:
+    if plataforma.ES_WINDOWS:
+        return raiz != home and not _volume_mounted(raiz + "/")
+    return raiz.startswith("/Volumes/") and not _volume_mounted(raiz)
 
 
 ACTIVE = object()
@@ -91,12 +115,13 @@ def tree(c: sqlite3.Connection, uni_clause: tuple[str, list] | None | object = A
             cur = nxt
         cur["direct"] = True
 
-    order = sorted(roots.values(), key=lambda n: (n["p"] != HOME, _natural(n["n"])))
+    home = _home()
+    order = sorted(roots.values(), key=lambda n: (n["p"] != home, _natural(n["n"])))
     out = []
     for n in order:
         o = _out(n, is_root=True)
         o["root"] = True
-        if n["p"].startswith("/Volumes/") and not _volume_mounted(n["p"]):
+        if _desconectado(n["p"], home):
             o["off"] = True
         out.append(o)
     return out
