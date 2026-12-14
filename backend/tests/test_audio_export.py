@@ -44,7 +44,7 @@ def test_export(client, tmp_path, fmt, bits):
     assert result.status_code == 200, result.text
     path = Path(result.json()["path"])
     assert path.name == f"Mi set.{fmt}"
-    assert Path(result.json()["tracklist"]).read_text() == lines
+    assert Path(result.json()["tracklist"]).read_text(encoding="utf-8") == lines
     with sf.SoundFile(path) as sound:
         assert (sound.samplerate, sound.channels) == (RATE, 2)
         assert sound.format.lower() == fmt
