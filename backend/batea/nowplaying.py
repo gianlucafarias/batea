@@ -22,7 +22,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta
 
-from . import config, nowplaying_serato, plataforma, rbsync, recommend
+from . import config, nowplaying_serato, plataforma, rbsync, recommend, rutas
 from .api_helpers import is_online, mark_online, real_path
 from .live_base import LiveReading, PlayRef
 
@@ -54,13 +54,15 @@ def rekordbox_pid() -> int | None:
 
 def open_audio_files(pid: int) -> list[str]:
     try:
-        rutas = plataforma.rutas_abiertas([pid])
+        rutas_abiertas = plataforma.rutas_abiertas([pid])
     except (OSError, subprocess.TimeoutExpired):
         return []
     files = []
-    for p in rutas:
-        if os.path.splitext(p)[1].lower() in config.AUDIO_EXTS and not p.startswith(IGNORE_PREFIXES) and p not in files:
-            files.append(p)
+    for p in rutas_abiertas:
+        if os.path.splitext(p)[1].lower() in config.AUDIO_EXTS and not p.startswith(IGNORE_PREFIXES):
+            p = rutas.guardar(p)     # psutil en Windows entrega `\\?\D:\x` o `D:\x`: se guarda como en la base
+            if p not in files:
+                files.append(p)
     return files
 
 
@@ -104,7 +106,10 @@ def _history() -> tuple[list[str], str | None]:
 
 # ------------------------------------------------------------------ Batea
 def _track_for_path(c: sqlite3.Connection, p: str) -> int | None:
-    for v in dict.fromkeys((p, unicodedata.normalize("NFC", p), unicodedata.normalize("NFD", p))):
+    p = rutas.guardar(p)
+    # en Windows NFC y NFD son archivos distintos: solo la ruta tal como la devolvió el sistema
+    variantes = (p,) if plataforma.ES_WINDOWS else (p, unicodedata.normalize("NFC", p), unicodedata.normalize("NFD", p))
+    for v in dict.fromkeys(variantes):
         r = c.execute("SELECT id FROM tracks WHERE path=? ORDER BY source='rekordbox' DESC LIMIT 1", (v,)).fetchone()
         if r:
             return r[0]

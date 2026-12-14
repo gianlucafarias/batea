@@ -12,7 +12,7 @@ import unicodedata
 from contextlib import contextmanager
 from typing import Iterator
 
-from . import config
+from . import config, rutas
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -325,8 +325,8 @@ def backup(keep: int = 10, min_hours: float = 12) -> None:
 
 
 def canon_path(p: str | None) -> str | None:
-    """Ruta canónica para comparar archivos entre programas: NFC (macOS guarda NFD) y sin mayúsculas."""
-    return unicodedata.normalize("NFC", p).casefold() if p else None
+    """Ruta canónica para comparar archivos entre programas: NFC (macOS guarda NFD) y sin mayúsculas. Ver `rutas.clave`."""
+    return rutas.clave(p)
 
 
 def free_hotkey(c: sqlite3.Connection, name: str) -> str | None:

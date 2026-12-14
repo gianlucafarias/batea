@@ -6,7 +6,7 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from batea import config, db, discover, jobs
+from batea import config, db, discover, jobs, rutas
 
 
 class FolderRefreshTest(unittest.TestCase):
@@ -53,16 +53,16 @@ class FolderRefreshTest(unittest.TestCase):
 
         with patch.object(discover, "_duration", wraps=discover._duration) as duration:
             result = self.scan(self.folder)
-        self.assertEqual({call.args[0] for call in duration.call_args_list}, {str(long), str(short)})
+        self.assertEqual({call.args[0] for call in duration.call_args_list}, {rutas.guardar(str(long)), rutas.guardar(str(short))})
         self.assertEqual((result["nuevos"], result["samples"], result["copias"]), (1, 1, 1))
         self.assertEqual(result["mensaje"], "1 tema nuevo en Descargas")
         self.assertEqual(self.scan(self.folder)["nuevos"], 0)
         with db.conn() as c:
             rows = c.execute("SELECT path, analyzed FROM tracks WHERE source='local'").fetchall()
-            self.assertEqual({tuple(row) for row in rows}, {(str(outside), None), (str(long), None)})
+            self.assertEqual({tuple(row) for row in rows}, {(rutas.guardar(str(outside)), None), (rutas.guardar(str(long)), None)})
             states = dict(c.execute("SELECT path, state FROM found_files"))
-            self.assertEqual(states, {str(outside): "track", str(long): "track", str(short): "short",
-                                      str(self.folder / "Copia.mp3"): "copy"})
+            self.assertEqual(states, {rutas.guardar(str(outside)): "track", rutas.guardar(str(long)): "track",
+                                      rutas.guardar(str(short)): "short", rutas.guardar(str(self.folder / "Copia.mp3")): "copy"})
             self.assertEqual(db.get_meta(c, "discover_last"), "búsqueda anterior")
 
     def test_ignored_folder_and_its_children_are_never_walked_or_unignored(self):
@@ -77,7 +77,7 @@ class FolderRefreshTest(unittest.TestCase):
             walk.assert_not_called()
 
         with db.conn() as c:
-            self.assertEqual([row[0] for row in c.execute("SELECT path FROM ignored_folders")], [str(self.folder)])
+            self.assertEqual([row[0] for row in c.execute("SELECT path FROM ignored_folders")], [rutas.guardar(str(self.folder))])
             self.assertEqual(c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 0)
 
     def test_start_uses_its_own_job_kind_and_reuses_running_scans(self):

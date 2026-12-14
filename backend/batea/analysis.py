@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, db, features, jobs, keys, plataforma, quality, tempo
+from . import config, db, features, jobs, keys, plataforma, quality, rutas, tempo
 from .anlz import Curves
 from .jobs import Job
 
@@ -651,7 +651,7 @@ def _store(res: dict, existing_id: int | None) -> int:
         except ValueError:
             pass
     row = dict(
-        path=res["path"], title=title, artist=m.get("artist"), album=m.get("album"), genre=m.get("genre"),
+        path=rutas.guardar(res["path"]), title=title, artist=m.get("artist"), album=m.get("album"), genre=m.get("genre"),
         label=m.get("label"), remixer=m.get("remixer"), bpm=float(res["bpm"]) if res["bpm"] else None, key=res["key"],
         key_source=res.get("key_source"), key_ver=res.get("key_ver"),
         key_raw=m.get("key_tag") or res.get("key_detected"), duration=float(res["duration"]) if res["duration"] else None, year=year,

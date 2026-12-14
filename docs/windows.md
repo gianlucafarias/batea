@@ -29,6 +29,10 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
   avisa: «rekordbox tiene la base abierta: hay que cerrarlo y sincronizar de nuevo».
 - `backend/requirements-windows.in` y `.github/workflows/tests-windows.yml` (rama `windows-ci` o ejecución manual).
 
+### Etapa 2, bloque B (rutas)
+- `backend/batea/rutas.py`: funciones puras que guardan y comparan rutas (`guardar`, `clave`, `partir_raiz`, `raiz_disco`, `nativa`). Plan y decisiones: `docs/windows-etapa2.md`.
+- Toda ruta que entra a la base pasa por `rutas.guardar`: en Windows queda `D:/Música/x.mp3`; en macOS no cambia nada.
+
 ## Qué falta
 
 - Rutas: todo lo que arma o parte rutas con `/` y las que empiezan con `/Volumes` (descubrir discos, carpetas, comprobar si un disco está conectado,

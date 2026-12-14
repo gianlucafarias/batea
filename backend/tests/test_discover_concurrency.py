@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from batea import config, db, discover, jobs
+from batea import config, db, discover, jobs, rutas
 
 
 class ConcurrentScansTest(unittest.TestCase):
@@ -61,7 +61,7 @@ class ConcurrentScansTest(unittest.TestCase):
     def assert_each_path_once(self, expected):
         with db.conn() as c:
             paths = [r[0] for r in c.execute("SELECT path FROM tracks WHERE source='local'")]
-        self.assertEqual(sorted(paths), sorted(str(p) for p in expected))
+        self.assertEqual(sorted(paths), sorted(rutas.guardar(str(p)) for p in expected))
 
     def test_same_folder_twice_at_once_inserts_each_file_once(self):
         files = [self.audio(self.downloads, f"Tema {i}.mp3") for i in range(3)]
@@ -139,6 +139,10 @@ class InsertGuardTest(unittest.TestCase):
         with db.conn() as c:
             discover.init(c)
             rb = c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (nfd,)).lastrowid
+            if sys.platform == "win32":    # NTFS distingue NFC de NFD: son dos archivos, dos temas
+                self.assertNotEqual(discover._insert_local(c, nfc, 130), rb)
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 2)
+                return
             self.assertEqual(discover._insert_local(c, nfc, 130), rb)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
             # una ruta distinta sí da de alta
@@ -164,7 +168,7 @@ class DedupeScriptTest(unittest.TestCase):
             self.rich = c.execute(
                 "INSERT INTO tracks(path, title, duration, source, analyzed, bpm, key, rating, notes, energy) "
                 "VALUES (?, 'Tema', 130, 'local', 'audio', 128, '8A', 4, 'abrir con esto', 7)",
-                (path,)).lastrowid
+                (rutas.guardar(path),)).lastrowid
             self.other = discover._insert_local(c, str(self.root / "Otro.mp3"), 130)  # sin repetir
             c.execute("INSERT INTO tags(name, category) VALUES ('Peak', 'vibe')")
             tag = c.execute("SELECT id FROM tags WHERE name='Peak'").fetchone()[0]

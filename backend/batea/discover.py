@@ -21,7 +21,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, jobs, plataforma
+from . import config, db, jobs, plataforma, rutas
 from .api_helpers import is_online, reset_online_cache
 from .jobs import Job
 
@@ -60,11 +60,15 @@ CREATE TABLE IF NOT EXISTS ignored_folders (
 
 
 def _n(s: str) -> str:
+    """Forma en que una ruta entra a la base (único punto de entrada de este módulo).
+    macOS: NFC. Windows: `rutas.guardar` y los nombres tal como los devolvió el sistema (NTFS y exFAT distinguen NFC de NFD)."""
+    if plataforma.ES_WINDOWS:
+        return rutas.guardar(s)
     return unicodedata.normalize("NFC", s)
 
 
 def _key(name: str) -> str:
-    return _n(name).lower()
+    return unicodedata.normalize("NFC", name).lower()
 
 
 def init(c) -> None:
@@ -262,9 +266,11 @@ def fix_local_dates(c) -> int:
 def _find_track(c, path: str) -> int | None:
     """Id del tema que ya tiene esta ruta (cualquier origen), sea cual sea la normalización con la que se guardó."""
     nfc = _n(path)
+    # en Windows NFC y NFD son archivos distintos: solo se busca la ruta tal cual y su forma guardada
+    nfd = nfc if plataforma.ES_WINDOWS else unicodedata.normalize("NFD", nfc)
     r = c.execute(
         "SELECT id FROM tracks WHERE path IN (?,?,?) ORDER BY id LIMIT 1",
-        (path, nfc, unicodedata.normalize("NFD", nfc)),
+        (path, nfc, nfd),
     ).fetchone()
     return r[0] if r else None
 
@@ -286,7 +292,7 @@ def _insert_local(c, path: str, duration: float | None) -> int:
         return existing
     cur = c.execute(
         "INSERT INTO tracks(path, title, artist, duration, filetype, source, date_added) VALUES (?,?,?,?,?, 'local', ?)",
-        (path, title, artist, duration, Path(path).suffix.lower().lstrip("."), file_date(path)),
+        (rutas.guardar(path), title, artist, duration, Path(path).suffix.lower().lstrip("."), file_date(path)),
     )
     return cur.lastrowid
 
