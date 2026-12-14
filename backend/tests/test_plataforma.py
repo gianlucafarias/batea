@@ -204,15 +204,15 @@ class WindowsTests(unittest.TestCase):
 
     def test_apps_instaladas(self):
         vistos = []
-        with patch.object(Path, "exists", lambda self: vistos.append(str(self)) or True):
+        with patch.object(Path, "exists", lambda self: vistos.append(self) or True):
             self.assertTrue(plataforma.cursor_instalado())
             self.assertTrue(plataforma.claude_desktop_instalado())
-        self.assertEqual(vistos, ["/w/AppData/Local/Programs/cursor", "/w/AppData/Local/AnthropicClaude"])
+        self.assertEqual(vistos, [Path("/w/AppData/Local/Programs/cursor"), Path("/w/AppData/Local/AnthropicClaude")])
 
     def test_apps_rekordbox(self):
-        carpetas = {"/pf/rekordbox": [Path("/pf/rekordbox/rekordbox 7.0")], "/pf/Pioneer": [Path("/pf/Pioneer/rekordbox 6.8")]}
+        carpetas = {Path("/pf/rekordbox"): [Path("/pf/rekordbox/rekordbox 7.0")], Path("/pf/Pioneer"): [Path("/pf/Pioneer/rekordbox 6.8")]}
         with patch.dict(os.environ, {"ProgramFiles": "/pf"}), patch.object(
-                Path, "glob", lambda self, pat: iter(carpetas.get(str(self), []))):
+                Path, "glob", lambda self, pat: iter(carpetas.get(self, []))):
             self.assertEqual(plataforma.apps_rekordbox(),
                              [Path("/pf/rekordbox/rekordbox 7.0"), Path("/pf/Pioneer/rekordbox 6.8")])
 
@@ -221,12 +221,12 @@ class WindowsTests(unittest.TestCase):
             plataforma.abrir("https://x.test/y")
             sf.assert_called_once_with("https://x.test/y")
             plataforma.revelar("/no/existe/b.mp3", check=True)
-            run.assert_called_with(["explorer", "/select,/no/existe/b.mp3"], check=False, capture_output=False)
+            run.assert_called_with(["explorer", f"/select,{Path('/no/existe/b.mp3')}"], check=False, capture_output=False)
             with patch.object(Path, "is_dir", return_value=True):
                 plataforma.revelar(Path("/una/carpeta"), capturar=True)
-            run.assert_called_with(["explorer", "/una/carpeta"], check=False, capture_output=True)
+            run.assert_called_with(["explorer", str(Path("/una/carpeta"))], check=False, capture_output=True)
             plataforma.abrir_app(Path("/p/Batea.exe"))
-            self.assertEqual(popen.call_args.args[0], ["/p/Batea.exe"])
+            self.assertEqual(popen.call_args.args[0], [str(Path("/p/Batea.exe"))])
 
     def test_procesos_por_nombre(self):
         self.psutil(procesos=[(10, "explorer.exe"), (20, "rekordbox.exe"), (30, "Serato DJ Pro.exe"),
@@ -266,7 +266,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_bajar_prioridad(self):
         fake = self.psutil()
-        with patch("os.nice", side_effect=AssertionError):
+        with patch("os.nice", create=True, side_effect=AssertionError):
             plataforma.bajar_prioridad()
         self.assertEqual(fake.nice_llamado, FakePsutil.BELOW_NORMAL_PRIORITY_CLASS)
         fake.Process = MagicMock(side_effect=OSError)

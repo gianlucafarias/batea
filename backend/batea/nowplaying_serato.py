@@ -80,7 +80,7 @@ def _entry_ref(row: dict, roots: dict) -> PlayRef:
 
 
 def _read_sqlite(copy: Path) -> LiveReading:
-    con = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+    con = sqlite3.connect(f"{copy.absolute().as_uri()}?mode=ro", uri=True)
     try:
         sessions = [s for s in _select(con, "history_session", "id name start_time") if s.get("id") is not None]
         entries = _select(con, "history_entry", "id session_id portable_id file_name location_id name artist "

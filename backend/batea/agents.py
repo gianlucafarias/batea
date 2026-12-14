@@ -264,6 +264,10 @@ def test() -> dict:
             if line is None:
                 continue
             if not line:
+                try:    # la salida se cerró: el proceso termina justo ahora (en Windows poll() puede tardar en notarlo)
+                    p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
                 break
             buf = line
             try:

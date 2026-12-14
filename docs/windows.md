@@ -78,3 +78,27 @@ Leído del código de pyrekordbox 0.5.0 instalado en el entorno de Mac.
 - pywebview trae `pythonnet` solo en Windows (metadatos de pywebview 6.2.1: `pythonnet; sys_platform == "win32"`); necesita WebView2 instalado en el sistema.
 - Essentia no tiene versión para Windows: la tonalidad usa librosa, como en el instalador de Intel.
 - Las dependencias se resuelven para Windows con Python 3.12 (`uv pip compile --python-platform windows`). No se probó instalarlas ni ejecutar nada en Windows.
+
+## Primera corrida de las pruebas en Windows (GitHub Actions, windows-latest, Python 3.12)
+
+Resultado de la primera corrida: 269 pruebas, 13 fallas y 21 errores. Lo que se aprendió:
+
+- **Confirmado: instalación e imports.** Las dependencias de `requirements-windows.in` se instalan y todo el backend se importa en Windows.
+- **Código de Batea corregido** (errores reales en Windows):
+  - `traktor_broadcast`: en Windows `SO_REUSEADDR` deja abrir un puerto que ya está en uso, así que ahí no se usa; y el error de puerto ocupado
+    en Windows es `WSAEADDRINUSE` (10048), no `EADDRINUSE`, por lo que el aviso «ya está en uso» nunca salía.
+  - `nowplaying_serato`: la base copiada se abría con `file:{ruta}?mode=ro`, que con una ruta de Windows (`C:\...`) no es una URI válida;
+    ahora usa `Path.as_uri()` como ya hacía `sources/serato.py`.
+  - `agents.test`: si el servidor cae al arrancar, la salida se cierra antes de que `poll()` vea que terminó (pasa en Windows) y se informaba
+    «no contestó a tiempo» en vez del error del servidor; ahora espera hasta 2 s a que termine.
+- **Pruebas corregidas** (no era Batea): `with sqlite3.connect(...)` no cierra la conexión y Windows no deja borrar el archivo abierto
+  (ahora `closing(...)`); el doble de `subprocess` de `test_serato` no traía `CompletedProcess`; `test_plataforma.WindowsTests` comparaba rutas
+  como texto con `/` (en Windows `str(Path)` usa `\`) y parcheaba `os.nice`, que no existe en Windows; el M3U comparaba rutas relativas con `/`.
+- **Pruebas que se saltan en Windows hasta la etapa 2** (`@unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")`):
+  - `test_folders_tree.MovedFilesTest`: las 4 que usan `dir:` (`local_track_moved`, `rekordbox_copy_row`, `deleted_file`, `unicode_names`);
+    `folders.py` parte y une rutas con `/`.
+  - `test_nowplaying`: `serato3_session_file` y las 3 `serato4_*` (rutas con `/` raíz y volúmenes `/Volumes`).
+  - `test_serato`: `legacy_snapshot_tracks_crates_rules_and_history` y `sqlite_snapshot_includes_wal_assets...` (esperan `"/" + ruta` y nombres NFD).
+  - `test_export.NmlTests.test_boot_volume_file_comes_back_identical` (volumen de arranque y formato de ruta del NML).
+- **Sin saltar pero sin confirmar**: en `test_serato.SeratoSourceTests` fallaban por el doble de `subprocess` (corregido) `manual_file_directory_and_custom_mounts`,
+  `merges_partial_migration...`, `reads_legacy_sessions...` y `registry_sync...`; pueden seguir fallando por rutas y habría que saltarlas igual.

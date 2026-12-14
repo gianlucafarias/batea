@@ -7,6 +7,7 @@ import threading
 import time
 import unicodedata
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -180,7 +181,7 @@ class DedupeScriptTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(SCRIPT), str(self.db), *args], capture_output=True, text=True, check=True).stdout
 
     def snapshot(self):
-        with sqlite3.connect(self.db) as c:
+        with closing(sqlite3.connect(self.db)) as c:
             return {t: c.execute(f"SELECT * FROM {t}").fetchall()
                     for t in ("tracks", "track_tags", "crate_tracks", "user_cues", "relations", "found_files")}
 
@@ -196,9 +197,9 @@ class DedupeScriptTest(unittest.TestCase):
         self.run_script("--apply")
         backups = [p for p in self.root.iterdir() if "antes-de-limpiar" in p.name]
         self.assertEqual(len(backups), 1)
-        with sqlite3.connect(backups[0]) as b:   # la copia es la base de antes
+        with closing(sqlite3.connect(backups[0])) as b:   # la copia es la base de antes
             self.assertEqual(b.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 3)
-        with sqlite3.connect(self.db) as c:
+        with closing(sqlite3.connect(self.db)) as c:
             c.execute("PRAGMA foreign_keys = ON")
             self.assertEqual(sorted(r[0] for r in c.execute("SELECT id FROM tracks")), sorted([self.rich, self.other]))
             self.assertEqual(c.execute("SELECT track_id FROM crate_tracks").fetchall(), [(self.rich,)])
@@ -218,7 +219,7 @@ class DedupeScriptTest(unittest.TestCase):
             c.execute("DELETE FROM relations")
             c.execute("UPDATE tracks SET analyzed=NULL, bpm=NULL, key=NULL, rating=NULL, notes=NULL, energy=NULL WHERE id=?", (self.rich,))
         self.run_script("--apply")
-        with sqlite3.connect(self.db) as c:
+        with closing(sqlite3.connect(self.db)) as c:
             self.assertEqual(sorted(r[0] for r in c.execute("SELECT id FROM tracks")), sorted([self.plain, self.other]))
 
 

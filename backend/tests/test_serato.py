@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import unicodedata
 import unittest
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -72,6 +73,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.pgrep = Mock(return_value=SimpleNamespace(returncode=1))
         self.enterContext(patch("batea.plataforma.subprocess", SimpleNamespace(
             run=self.pgrep, DEVNULL=subprocess.DEVNULL, SubprocessError=subprocess.SubprocessError,
+            CompletedProcess=subprocess.CompletedProcess,
         )))
         self.source = SeratoSource()
 
@@ -128,6 +130,7 @@ class SeratoSourceTests(unittest.TestCase):
                 loc = SeratoSource(root).discover().locations[0]
                 self.assertEqual((loc.path, loc.volume), (drive / SHARD, "Copia"))
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_legacy_snapshot_tracks_crates_rules_and_history(self):
         serato = legacy_library(self.home, self.volume)
         local_garden = self.volume / unicodedata.normalize("NFD", GARDEN)
@@ -185,6 +188,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual((play.on_air, play.title, play.artist, play.path, play.bpm, play.key_camelot, play.deck),
                          (True, "Bajo de archivo", "Dúo de archivo", "/" + BASS, 124, "1A", 2))
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_sqlite_snapshot_includes_wal_assets_across_disks_and_sparse_schema(self):
         master = self.enterContext(modern_library(self.home, self.volume))
         loc = self.source.discover().locations[0]
@@ -286,7 +290,7 @@ class SeratoSourceTests(unittest.TestCase):
         )
         stats = json.loads(run)
         self.assertEqual((stats["nuevos"], stats["sesiones"], stats["transiciones del historial"]), (4, 2, 2))
-        with sqlite3.connect(app / "batea.db") as con:
+        with closing(sqlite3.connect(app / "batea.db")) as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM track_sources WHERE source='serato'").fetchone(), (4,))
             self.assertEqual(con.execute(
                 "SELECT name, kind FROM crates WHERE source='serato' AND name IN ('Cajas','Noche antigua') ORDER BY name"

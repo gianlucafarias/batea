@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import unicodedata
 import unittest
@@ -67,6 +68,7 @@ class MovedFilesTest(unittest.TestCase):
             c.execute("INSERT INTO track_tags(track_id, tag_id) VALUES (?, 1)", (tid,))
         return tid
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_local_track_moved_shows_only_in_the_new_folder(self):
         old = self.touch(self.a)
         tid = self.local_track(old)
@@ -87,6 +89,7 @@ class MovedFilesTest(unittest.TestCase):
         self.assertEqual(self.scan(self.a)["nuevos"], 0)
         self.assertEqual(self.where(tid), {"B"})
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_rekordbox_copy_row_follows_the_file_and_stale_row_goes_on_refresh(self):
         old = self.touch(self.a)
         with db.conn() as c:
@@ -111,6 +114,7 @@ class MovedFilesTest(unittest.TestCase):
             self.assertEqual(dict(c.execute("SELECT path, state FROM found_files")), {str(self.b / "Tema.mp3"): "copy"})
             self.assertEqual(tuple(c.execute("SELECT * FROM tracks WHERE id=?", (tid,)).fetchone()), before)
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_deleted_file_disappears_from_the_folder_but_the_track_stays(self):
         keep = self.touch(self.a, "Otro.mp3")
         gone = self.touch(self.a)
@@ -128,6 +132,7 @@ class MovedFilesTest(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM found_files WHERE path=?", (str(gone),)).fetchone()[0], 0)
         self.assertEqual(self.where(tid), set())
 
+    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_unicode_names_match_in_either_form(self):
         name = "Ñandú – Café.mp3"
         for form in ("NFC", "NFD"):

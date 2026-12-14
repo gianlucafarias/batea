@@ -14,7 +14,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from typing import BinaryIO, Iterator
 
-from . import config, db
+from . import config, db, plataforma
 
 META_KEY = "traktor_broadcast"
 HOST = "127.0.0.1"
@@ -210,7 +210,8 @@ class _Listener:
         self._client: socket.socket | None = None
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if not plataforma.ES_WINDOWS:   # en Windows SO_REUSEADDR deja abrir un puerto que ya está en uso
+                self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self._socket.bind((HOST, settings.port))
             self._socket.listen()
             self._socket.settimeout(0.2)
@@ -320,7 +321,7 @@ def _apply(settings: BroadcastConfig) -> None:
         try:
             _listener = _Listener(settings)
         except OSError as exc:
-            if exc.errno == errno.EADDRINUSE:
+            if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
                 _error = f"El puerto {settings.port} ya está en uso."
             else:
                 _error = f"No pude abrir el puerto {settings.port}."
