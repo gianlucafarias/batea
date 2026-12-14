@@ -3,13 +3,18 @@
 Cada vez que se arma un instalador nuevo se sube la versión (`./scripts/release.sh bump patch|minor|major`)
 y se anota acá, en lenguaje de quien usa Batea, qué cambió. Lo más nuevo arriba.
 
-## 0.5.1 — 2026-11-25
+## Sin publicar
 
-**Arreglo urgente: rekordbox otra vez se sincroniza**
-- La app instalada desde el `.dmg` decía «rekordbox no está en esta Mac» aunque estuviera instalado, y no se podía sincronizar la librería. El instalador venía sin el lector de rekordbox (pasaba desde la 0.3.0; desde el código fuente sí andaba). Ahora viene incluido y la tarjeta de rekordbox aparece activa sin tocar nada.
-- También faltaba «Sonando ahora» para Traktor: ahora viene incluido.
-- Si un lector no se puede cargar, queda anotado en el registro de Batea en lugar de pasar como «no encontrado».
-- Los instaladores ya no se arman si falta cualquier parte de Batea adentro de la app.
+**Interfaz más simple**
+- En una caja quedan a la vista buscar, filtros, las vistas (el gráfico pasa a ser la cuarta) y «Crear set». Etiquetar en tanda, Revisar calidad, Analizar, Exportar, Mostrar en Finder, Renombrar y Borrar están en «⋯ Más».
+- «Toda la colección» está en la barra lateral, arriba. El aviso de versión nueva pasó al pie de esa barra y ya no tapa botones.
+- Analizar e importar muestra tu música; los programas y la búsqueda automática se manejan en Ajustes.
+- Exportar muestra primero el programa y las cajas; las opciones y los detalles quedan plegados, con el botón siempre a la vista.
+- La ficha de un tema ya no se corta. Si falta el archivo, dice en qué disco estaba.
+- Si una pantalla falla, Batea avisa y deja volver, en vez de quedar en negro.
+- Teclado: los diálogos y los menús se recorren con Tab y flechas y se cierran con Escape. Textos grises más legibles.
+- Un instalador .dmg abierto ya no aparece como disco con música.
+- Corregida la ruta para cargar el XML en rekordbox: Preferences → Bridge → Imported Library.
 
 ## 0.5.0 — 2026-11-23
 

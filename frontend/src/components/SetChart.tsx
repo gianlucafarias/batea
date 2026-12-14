@@ -1,3 +1,6 @@
+import { Pill, Stat, Stats } from './meta'
+import { Sleeve } from './bits'
+import { IconArrowRight, IconBan, IconChart, IconGauge, IconHourglass, IconList, IconMusic, IconTrendDown } from './icons'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { formatKey, useKeyNotation } from '../lib/keyNotation'
@@ -5,11 +8,13 @@ import { fmtEnergy, readSet, type Harmony, type Issue, type PassInfo } from '../
 import { useApp, usePlayer } from '../store'
 import type { Suggestion, Track } from '../types'
 import { cleanTitle, fmtBpm, keyColor, plural } from '../util'
-import { IconAlert, IconMix, IconPlay } from './icons'
+import { IconAlert, IconAudio, IconMix, IconPlay, IconPlus, IconSwap } from './icons'
 
 /** Más que esto ya no es un set: es una biblioteca, y el gráfico no dice nada. */
 export const CHART_MAX = 150
-const ISSUES_SHOWN = 20
+/** Con muchos avisos: los importantes se ven siempre (hasta ISSUES_MAX), los leves completan hasta ISSUES_MIN y el resto queda tras «Ver N más». */
+const ISSUES_MIN = 5
+const ISSUES_MAX = 12
 
 const PAD_L = 36
 const PAD_R = 14
@@ -38,8 +43,6 @@ interface Props {
   session?: boolean
   /** se puede reordenar arrastrando en el gráfico (caja propia o playlist, en el orden de la caja) */
   onReorder?: (ids: number[]) => void
-  /** por qué no se puede arrastrar, si es una caja que sí se reordena en otro orden */
-  reorderHint?: string | null
   /** caja propia: agregar un tema en una posición o cambiar uno por otro */
   onInsert?: (index: number, trackId: number) => Promise<void>
   onReplace?: (index: number, trackId: number) => Promise<void>
@@ -47,6 +50,10 @@ interface Props {
   onDuplicate?: () => void
   /** sesión: cuántas de las reproducciones fueron temas que volviste a poner */
   repeats?: number
+  /** cabezal del set (vista Crear set): posición en casillas, índice del tema + avance 0–1. Se lee por cuadro, sin renderizar. */
+  playPos?: () => number | null
+  /** click en el gráfico (vista Crear set): índice del tema y avance 0–1 dentro de su casilla; reemplaza a «ver el tema» */
+  onSeek?: (index: number, frac: number) => void
 }
 
 type SuggestState = { issueId: string; mode: 'bridge' | 'replace'; at: number; items: Suggestion[] | null; error?: string }
@@ -58,7 +65,7 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
   return out
 }
 
-export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHint, onInsert, onReplace, onDuplicate, repeats }: Props) {
+export function SetChart({ tracks: all, orderNote, session, onReorder, onInsert, onReplace, onDuplicate, repeats, playPos, onSeek }: Props) {
   const { select, selectedId, openMix, analyzeTracks, analysisQueue } = useApp()
   const play = usePlayer((s) => s.play)
   const notation = useKeyNotation((s) => s.notation)
@@ -68,6 +75,25 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
   const [drag, setDrag] = useState<{ from: number; to: number; moved: boolean; x0: number } | null>(null)
   const tracks = useMemo(() => (drag?.moved ? moveItem(base, drag.from, drag.to) : base), [base, drag])
   const svgRef = useRef<SVGSVGElement>(null)
+  const headRef = useRef<SVGLineElement>(null)
+  const geom = useRef({ step: 0 })
+  const posRef = useRef(playPos)
+  posRef.current = playPos
+  useEffect(() => {
+    if (!playPos) return
+    let raf = 0, last = NaN
+    const frame = () => {
+      raf = requestAnimationFrame(frame)
+      const el = headRef.current, p = posRef.current?.()
+      if (!el || p == null) return
+      const x = PAD_L + geom.current.step * p
+      if (x === last) return
+      last = x
+      el.setAttribute('x1', String(x)); el.setAttribute('x2', String(x))
+    }
+    raf = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(raf)
+  }, [!!playPos]) // eslint-disable-line react-hooks/exhaustive-deps
   const [info, setInfo] = useState<PassInfo[]>([])
 
   useEffect(() => {
@@ -98,10 +124,11 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
   const marked = useMemo(() => new Set(focus?.at ?? []), [focus])
 
   const n = tracks.length
-  if (n < 2) return <div className="empty"><h3>Hacen falta al menos dos temas</h3><p>El gráfico muestra cómo se mueve el set de un tema al siguiente.</p></div>
+  if (n < 2) return <div className="empty"><h3>Hacen falta al menos dos temas</h3></div>
 
   const plotW = width - PAD_L - PAD_R
   const step = plotW / n
+  geom.current.step = step
   const x = (i: number) => PAD_L + step * (i + 0.5)
   // El eje de energía se acerca al rango del set (como el de BPM): un set de techno fuerte vive entre 8 y 10
   // y con la escala entera de 1 a 10 se vería una línea plana arriba de todo.
@@ -112,7 +139,6 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
   let yMin = Math.max(1, Math.floor(eLo - 0.3))
   const yMax = Math.min(10, Math.ceil(eHi + 0.2))
   if (yMax - yMin < 2) yMin = Math.max(1, yMax - 2)
-  const zoomed = yMin > 1 || yMax < 10
   const eY = (e: number) => E_TOP + ((yMax - e) / (yMax - yMin)) * (E_H - E_TOP - E_BOTTOM)
   const eTicks = yMax - yMin <= 4 ? Array.from({ length: yMax - yMin + 1 }, (_, k) => yMin + k)
     : [yMin, Math.round(yMin + (yMax - yMin) / 3), Math.round(yMin + (2 * (yMax - yMin)) / 3), yMax]
@@ -145,9 +171,6 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
       trend += trend ? `L${p}` : `M${p}`
     })
   }
-  const area = known.length > 1
-    ? `M${x(known[0][1])},${eY(yMin)}` + known.map(([e, i]) => `L${x(i).toFixed(1)},${eY(e).toFixed(1)}`).join('') + `L${x(known[known.length - 1][1])},${eY(yMin)}Z`
-    : ''
 
   // BPM: escalones, un tramo por tema
   const bpms = tracks.map((t) => t.bpm).filter((b): b is number => !!b)
@@ -161,7 +184,6 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
     const prev = tracks[i - 1]
     bpmPath += prev?.bpm ? `L${x0.toFixed(1)},${y}L${x1.toFixed(1)},${y}` : `M${x0.toFixed(1)},${y}L${x1.toFixed(1)},${y}`
   })
-  const bpmJumps = new Set(reading.issues.filter((i) => i.kind === 'bpm').map((i) => i.at[1]))
 
   const r = step < 9 ? 2.5 : 4
   const tickEvery = Math.max(1, Math.ceil(30 / step))
@@ -173,6 +195,12 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
   const withKey = reading.passes.filter((p) => p.harmony !== 'unknown').length
   const energies = known.map(([e]) => e)
   const avgE = energies.length ? energies.reduce((s, e) => s + e, 0) / energies.length : null
+
+  const seriousCount = reading.issues.filter((i) => i.severity === 'serious').length
+  const shownCount = reading.issues.length <= ISSUES_MIN + 2 ? reading.issues.length : Math.max(ISSUES_MIN, Math.min(seriousCount, ISSUES_MAX))
+  const shownIssues = allIssues ? reading.issues : reading.issues.slice(0, shownCount)
+  const hiddenIssues = allIssues ? 0 : reading.issues.length - shownCount
+  const leveCount = reading.issues.length - seriousCount
 
   const ht = hover != null ? tracks[hover] : null
   const hp = hover != null ? reading.passes[hover] : null
@@ -191,30 +219,26 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
       .catch((e) => setSugg((cur) => (cur?.issueId === st.issueId ? { ...cur, items: [], error: (e as Error).message } : cur)))
   }
 
-  const inQueue = new Set([analysisQueue.now, ...analysisQueue.ids])
-  const analyzable = reading.missing.map((i) => tracks[i]).filter((t) => t.unanalyzed === 'pending' && t.online && !inQueue.has(t.id)).map((t) => t.id)
+  const inQueue = new Set(analysisQueue.ids)
+  if (analysisQueue.now_kind === 'music' && analysisQueue.now !== null) inQueue.add(analysisQueue.now)
+  const missingOnline = reading.missing.map((i) => tracks[i]).filter((t) => t.online)
+  const analyzable = missingOnline.filter((t) => t.source === 'local' && t.unanalyzed === 'pending' && !inQueue.has(t.id)).map((t) => t.id)
+  const qualityIds = [...analyzable, ...missingOnline.filter((t) => t.source !== 'local').map((t) => t.id)]
 
   return (
     <div className="setchart">
-      <div className="setchart-stats stat-grid">
-        <div title="Suma de los temas completos, sin contar cuánto se superponen al mezclar"><span className="eyebrow">Duración</span><span className="v">{fmtMin(reading.totalMin)} <small>temas enteros</small></span></div>
-        <div>
-          <span className="eyebrow">Peak</span>
-          <span className="v">{peak != null ? <>Tema {peak + 1} <small>{reading.starts[peak] != null ? `min ${Math.round(reading.starts[peak]!)}` : ''}</small></> : '–'}</span>
-        </div>
-        <div><span className="eyebrow">Energía media</span><span className="v">{avgE != null ? avgE.toFixed(1).replace('.', ',') : '–'} <small>de 10</small></span></div>
-        <div><span className="eyebrow">Pasadas compatibles</span><span className="v">{withKey ? `${harmonic}/${withKey}` : '–'} <small>por tono</small></span></div>
-        <div title={session ? 'Pasadas de esta sesión que también tocaste otras noches' : 'Pasadas que ya tocaste alguna vez, según tu historial'}>
-          <span className="eyebrow">{session ? 'Repetidas de otras noches' : 'Ya las tocaste'}</span>
-          <span className="v">{info.length ? playedPasses : '–'}<small>/{reading.passes.length} pasadas</small></span>
-        </div>
-      </div>
+      <Stats className="tiles sc-facts">
+        <Stat label="Duración" n={fmtMin(reading.totalMin)} />
+        {peak != null && <Stat label="Pico en el tema" n={peak + 1} />}
+        {avgE != null && <Stat label="Energía media" n={avgE.toFixed(1).replace('.', ',')} />}
+        {withKey > 0 && <Stat label="Tonos compatibles" n={`${harmonic} de ${withKey}`} unit="mezclas" />}
+        {info.length > 0 && playedPasses > 0 && <Stat label={session ? 'Repetidas de otras noches' : 'Ya las tocaste'} n={playedPasses} />}
+      </Stats>
 
-      {(orderNote || all.length > CHART_MAX || zoomed || !!repeats) && (
+      {(orderNote || all.length > CHART_MAX || !!repeats) && (
         <p className="setchart-note muted">
-          {repeats ? `En el orden en que sonaron: ${plural(all.length, 'reproducción', 'reproducciones')}, ${repeats} de temas que volviste a poner. ` : ''}
-          {zoomed && known.length > 0 ? `La energía de este set va de ${fmtEnergy(Math.round(eLo * 10) / 10)} a ${fmtEnergy(Math.round(eHi * 10) / 10)}: el gráfico muestra de ${yMin} a ${yMax} para que se vea el recorrido. ` : ''}
-          {all.length > CHART_MAX ? `Se muestran los primeros ${CHART_MAX} de ${all.length} temas. ` : ''}
+          {repeats ? `${plural(all.length, 'reproducción', 'reproducciones')}, ${repeats} repetidas. ` : ''}
+          {all.length > CHART_MAX ? `Primeros ${CHART_MAX} de ${all.length} temas. ` : ''}
           {orderNote ? `Sigue el orden de la lista: ${orderNote}.` : ''}
         </p>
       )}
@@ -229,10 +253,15 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             const moved = drag.moved || Math.abs(e.clientX - drag.x0) > 5
             if (moved !== drag.moved || to !== drag.to) setDrag({ ...drag, to, moved })
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
             if (!drag) return
             if (drag.moved && drag.to !== drag.from && onReorder) onReorder(moveItem(base, drag.from, drag.to).map((t) => t.id))
-            else if (!drag.moved) select(base[drag.from].id)
+            else if (!drag.moved) {
+              if (onSeek) {
+                const left = svgRef.current!.getBoundingClientRect().left
+                onSeek(drag.from, Math.min(0.999, Math.max(0, (e.clientX - left - PAD_L) / step - drag.from)))
+              } else select(base[drag.from].id)
+            }
             setDrag(null)
           }}
           onPointerCancel={() => setDrag(null)}>
@@ -242,7 +271,6 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             return (
               <g key={p.name}>
                 {k % 2 === 1 && <rect x={x0} y={0} width={x1 - x0} height={E_H} className="sc-phase" />}
-                {p.name === 'Peak' && <rect x={x0} y={0} width={x1 - x0} height={E_H} className="sc-phase-peak" />}
                 {x1 - x0 > 46 && <text x={x0 + 6} y={34} className="sc-phase-label">{p.name}</text>}
               </g>
             )
@@ -260,14 +288,14 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
           {[...marked].map((i) => <rect key={i} x={PAD_L + step * i} y={0} width={step} height={kTop + K_H} className="sc-mark" />)}
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={0} y2={kTop + K_H} className="sc-cross" />}
 
-          {area && <path d={area} className="sc-area" />}
           {dashed.map((d, k) => <path key={k} d={d} className="sc-line dashed" />)}
           {solid.map((d, k) => <path key={k} d={d} className={`sc-line${dense ? ' raw' : ''}`} />)}
           {dense && <path d={trend} className="sc-line" />}
-          {!dense && tracks.map((t, i) => E[i] == null
-            ? <circle key={`${t.id}:${i}`} cx={x(i)} cy={eY(yMin)} r={r} className="sc-dot missing" />
-            : <circle key={`${t.id}:${i}`} cx={x(i)} cy={eY(E[i]!)} r={i === hover || t.id === selectedId ? r + 2 : r}
-                className={`sc-dot${marked.has(i) ? ' marked' : ''}${t.id === selectedId ? ' sel' : ''}`} />)}
+          {/* puntos solo en el tema elegido y en los marcados por un aviso */}
+          {!dense && tracks.map((t, i) => E[i] != null && (marked.has(i) || t.id === selectedId) && (
+            <circle key={`${t.id}:${i}`} cx={x(i)} cy={eY(E[i]!)} r={r + (i === hover || t.id === selectedId ? 2 : 0)}
+              className={`sc-dot${marked.has(i) ? ' marked' : ''}${t.id === selectedId ? ' sel' : ''}`} />
+          ))}
           {peak != null && E[peak] != null && (
             <g>
               <circle cx={x(peak)} cy={eY(E[peak]!)} r={r + 5} className="sc-peak" />
@@ -280,9 +308,6 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
           <text x={PAD_L - 8} y={bY(bMax - 1) + 4} className="sc-axis" textAnchor="end">{bMax - 1}</text>
           <text x={PAD_L - 8} y={bY(bMin + 1) + 4} className="sc-axis" textAnchor="end">{bMin + 1}</text>
           <path d={bpmPath} className="sc-bpm" />
-          {!dense && [...bpmJumps].map((i) => tracks[i].bpm && (
-            <circle key={i} cx={PAD_L + step * i} cy={bY(tracks[i].bpm!)} r={4} className="sc-jump" />
-          ))}
 
           {/* tono: un bloque por tema y una marca en cada pasada */}
           <text x={4} y={kTop + K_H / 2 + 4} className="sc-axis">Tono</text>
@@ -290,12 +315,12 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             const w = Math.max(2, Math.min(step - 3, 44))
             return (
               <g key={`${t.id}:${i}`}>
-                <rect x={x(i) - w / 2} y={kTop} width={w} height={K_H} rx={4} fill={keyColor(t.key, t.key ? 0.24 : 0.12)} />
-                {showKeyText && <text x={x(i)} y={kTop + K_H / 2 + 4} textAnchor="middle" className="sc-key">{t.key ? formatKey(t.key, notation) : '–'}</text>}
+                <rect x={x(i) - w / 2} y={kTop} width={w} height={K_H} rx={4} className="sc-keybox" />
+                {showKeyText && <text x={x(i)} y={kTop + K_H / 2 + 4} textAnchor="middle" className="sc-key" style={{ fill: t.key ? `color-mix(in oklab, ${keyColor(t.key)} 76%, white)` : undefined, opacity: t.key_est ? 0.7 : 1 }}>{t.key ? formatKey(t.key, notation) : '–'}</text>}
               </g>
             )
           })}
-          {reading.passes.map((p) => (
+          {reading.passes.filter((p) => p.harmony !== 'ok').map((p) => (
             <rect key={p.i} x={PAD_L + step * (p.i + 1) - 1.5} y={kTop + 4} width={3} height={K_H - 8} rx={1.5} fill={HARMONY_COLOR[p.harmony]} />
           ))}
 
@@ -304,6 +329,7 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             <text key={i} x={x(i)} y={xTop + 14} textAnchor="middle" className="sc-axis">{i + 1}</text>
           ))}
 
+          {playPos && <line ref={headRef} x1={PAD_L} x2={PAD_L} y1={0} y2={xTop} className="sc-head" />}
           {/* el tema que se está moviendo */}
           {drag?.moved && <rect x={PAD_L + step * drag.to} y={0} width={step} height={xTop} className="sc-drag" />}
           {/* zonas para el mouse, más grandes que las marcas */}
@@ -332,10 +358,10 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             </div>
             {hp && hover < n - 1 && (
               <div className="sc-tip-pass">
-                <span className="muted">Pasada al {hover + 2}:</span> <span style={{ color: HARMONY_COLOR[hp.harmony] }}>●</span> {hp.harmonyLabel}
-                {hp.bpmPct != null && ` · ${hp.bpmPct >= 0 ? '+' : ''}${hp.bpmPct.toFixed(1).replace('.', ',')}% tempo`}
-                {(hp.info?.played ?? 0) > 0 && ` · la tocaste ${plural(hp.info!.played, 'vez', 'veces')}`}
-                {hp.info?.avoid && ' · marcada para evitar'}
+                <div><span className="muted">Pasada al {hover + 2}:</span> <span style={{ color: HARMONY_COLOR[hp.harmony] }}>●</span> {hp.harmonyLabel}</div>
+                {hp.bpmPct != null && <div>{hp.bpmPct >= 0 ? '+' : ''}{hp.bpmPct.toFixed(1).replace('.', ',')}% de tempo</div>}
+                {(hp.info?.played ?? 0) > 0 && <div>La tocaste {plural(hp.info!.played, 'vez', 'veces')}</div>}
+                {hp.info?.avoid && <div>Marcada para evitar</div>}
               </div>
             )}
           </div>
@@ -343,44 +369,54 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
       </div>
 
       <div className="sc-legend muted">
-        <span>Pasadas por tono:</span>
-        {(['ok', 'risky', 'clash'] as Harmony[]).map((h) => <span key={h}><i style={{ background: HARMONY_COLOR[h] }} /> {HARMONY_LABEL[h]}</span>)}
-        <span className="grow" />
-        <span>{onReorder ? 'Arrastrá un tema para moverlo · ' : reorderHint ? `${reorderHint} · ` : ''}Clic en un tema para verlo · doble clic para escucharlo</span>
+        <span>Entre temas:</span>
+        {(['risky', 'clash'] as Harmony[]).map((h) => <span key={h}><i style={{ background: HARMONY_COLOR[h] }} /> {HARMONY_LABEL[h]}</span>)}
       </div>
 
       <section className="sc-issues">
-        <h3>Para revisar <span className="muted">{reading.issues.length || ''}</span></h3>
-        {reading.issues.length === 0 ? <p className="muted">Nada para revisar: el tempo, el tono y la energía fluyen bien.</p> : (
+        <div className="sc-h">
+          <h3>Para revisar</h3>
+          <Stats>{seriousCount > 0 && <Stat n={seriousCount} unit={seriousCount === 1 ? 'importante' : 'importantes'} />}{leveCount > 0 && <Stat n={leveCount} unit={leveCount === 1 ? 'leve' : 'leves'} />}</Stats>
+        </div>
+        {reading.issues.length === 0 ? <p className="muted note">Nada para revisar.</p> : (
           <ul>
-            {(allIssues ? reading.issues : reading.issues.slice(0, ISSUES_SHOWN)).map((iss) => {
+            {shownIssues.map((iss) => {
               const pair = iss.id.startsWith('pass-') ? [tracks[iss.at[0]], tracks[iss.at[1]]] : null
+              const tip = [iss, ...iss.others].map((p) => (p.detail ? `${p.title}: ${p.detail}` : p.title)).join('\n')
+              const open = sugg?.issueId === iss.id
               return (
-                <li key={iss.id} className={`${iss.severity}${focus?.id === iss.id ? ' on' : ''}`}
+                <li key={iss.id} className={`${iss.severity}${focus?.id === iss.id ? ' on' : ''}${open ? ' open' : ''}`}
                   onMouseEnter={() => setFocus(iss)} onMouseLeave={() => setFocus(null)}>
-                  <IconAlert size={15} className="sc-ic" aria-hidden />
-                  <div className="sc-issue-body">
-                    <div><span className="sc-sev">{iss.severity === 'serious' ? 'Importante' : 'Revisar'}</span> {iss.title}</div>
-                    {iss.detail && <div className="sc-issue-detail">{iss.detail}</div>}
-                    {iss.pair && <div className="muted ellipsis" title={iss.pair}>{iss.pair}</div>}
-                  </div>
+                  {pair ? (
+                    <div className="sc-pair" title={tip}>
+                      <PairTrack t={pair[0]} n={iss.at[0] + 1} />
+                      <span className="sc-link" aria-hidden="true"><IconArrowRight size={14} /></span>
+                      <PairTrack t={pair[1]} n={iss.at[1] + 1} />
+                    </div>
+                  ) : (
+                    <div className="sc-what" title={tip}>
+                      <span className="sc-ico"><IssueIcon kind={iss.kind} size={17} /></span>
+                      <span className="sc-wt">{iss.title}</span>
+                    </div>
+                  )}
+                  <IssueChips iss={iss} tracks={tracks} energy={E} notation={notation} />
                   <div className="sc-issue-act">
                     {pair && (
-                      <button className={`btn ghost sm${sugg?.issueId === iss.id && sugg.mode === 'bridge' ? ' on' : ''}`} onClick={() => openSuggest(iss, 'bridge')}
-                        title={`Temas que entran entre el ${iss.at[0] + 1} y el ${iss.at[1] + 1}`}>Tema puente</button>
-                    )}
-                    {pair && (
-                      <button className={`btn ghost sm${sugg?.issueId === iss.id && sugg.mode === 'replace' ? ' on' : ''}`} onClick={() => openSuggest(iss, 'replace')}
-                        title={`Temas para poner en lugar del ${iss.at[1] + 1}`}>Reemplazar el {iss.at[1] + 1}</button>
+                      <div className="sc-quiet">
+                        <button className={`btn ghost sm icon${sugg?.issueId === iss.id && sugg.mode === 'bridge' ? ' on' : ''}`} onClick={() => openSuggest(iss, 'bridge')}
+                          aria-label="Tema puente" title={`Tema puente: temas que entran entre el ${iss.at[0] + 1} y el ${iss.at[1] + 1}`}><IconPlus size={15} /></button>
+                        <button className={`btn ghost sm icon${sugg?.issueId === iss.id && sugg.mode === 'replace' ? ' on' : ''}`} onClick={() => openSuggest(iss, 'replace')}
+                          aria-label={`Reemplazar el ${iss.at[1] + 1}`} title={`Reemplazar el ${iss.at[1] + 1}: temas para poner en su lugar`}><IconSwap size={15} /></button>
+                      </div>
                     )}
                     {pair && pair[0].online && pair[1].online && (
-                      <button className="btn ghost sm" onClick={() => openMix(pair[0].id, pair[1].id)} title="Abrir esta pasada en Probar la mezcla"><IconMix size={13} /> Probar la mezcla</button>
+                      <button className="btn sm" onClick={() => openMix(pair[0].id, pair[1].id)} title="Abrir esta pasada en Probar mezcla"><IconMix size={15} /> Probar mezcla</button>
                     )}
                     {iss.kind === 'missing' && analyzable.length > 0 && (
-                      <button className="btn ghost sm" onClick={() => analyzeTracks(analyzable)}>Analizar {analyzable.length}</button>
+                      <button className="btn sm" onClick={() => analyzeTracks(analyzable, qualityIds)}><IconAudio size={14} /> Analizar {analyzable.length}</button>
                     )}
                     {iss.kind !== 'missing' && iss.kind !== 'plateau' && !pair && (
-                      <button className="btn ghost sm" onClick={() => select(tracks[iss.at[iss.at.length - 1]].id)}>Ver tema</button>
+                      <button className="btn sm" onClick={() => select(tracks[iss.at[iss.at.length - 1]].id)}>Ver tema</button>
                     )}
                   </div>
                   {sugg?.issueId === iss.id && <SuggestList state={sugg} tracks={tracks} notation={notation}
@@ -390,10 +426,59 @@ export function SetChart({ tracks: all, orderNote, session, onReorder, reorderHi
             })}
           </ul>
         )}
-        {!allIssues && reading.issues.length > ISSUES_SHOWN && (
-          <button className="btn ghost sm sc-more" onClick={() => setAllIssues(true)}>Ver los {reading.issues.length - ISSUES_SHOWN} restantes</button>
+        {hiddenIssues > 0 && (
+          <button className="btn ghost sm sc-more" onClick={() => setAllIssues(true)}>Ver {hiddenIssues} más</button>
+        )}
+        {allIssues && reading.issues.length > shownCount && (
+          <button className="btn ghost sm sc-more" onClick={() => setAllIssues(false)}>Ver menos</button>
         )}
       </section>
+    </div>
+  )
+}
+
+const ISSUE_ICON = { bpm: IconGauge, key: IconMusic, drop: IconTrendDown, ends: IconHourglass, avoid: IconBan, peak: IconChart, plateau: IconList, missing: IconAlert } as const
+function IssueIcon({ kind, size = 13 }: { kind: Issue['kind']; size?: number }) {
+  const Ic = ISSUE_ICON[kind]
+  return <Ic size={size} />
+}
+
+/** Un tema de la pasada: su número en la lista, la tapa y el nombre (hasta dos líneas). */
+function PairTrack({ t, n }: { t: Track; n: number }) {
+  return (
+    <span className="sc-t" title={`${n}. ${cleanTitle(t.title)}${t.artist ? `, ${t.artist}` : ''}`}>
+      <span className="sc-n num">{n}</span>
+      <span className="sc-cover"><Sleeve id={t.id} title={t.title} artist={t.artist} trackKey={t.key} bpm={t.bpm} hasArt={t.has_art} online={t.online} size="s" px={36} stamp={false} /></span>
+      <span className="sc-tt">{cleanTitle(t.title)}</span>
+    </span>
+  )
+}
+
+const keyTint = (k: string | null) => ({ color: k ? `color-mix(in oklab, ${keyColor(k)} 76%, white)` : undefined })
+
+/** El problema principal con su dato corto; los otros, solo el ícono (el detalle va en el tooltip). */
+function IssueChips({ iss, tracks, energy, notation }: { iss: Issue; tracks: Track[]; energy: (number | null)[]; notation: ReturnType<typeof useKeyNotation.getState>['notation'] }) {
+  const [ia, ib] = iss.at
+  const a = tracks[ia], b = tracks[ib]
+  const all = [{ kind: iss.kind, serious: iss.severity === 'serious', title: iss.title, detail: iss.detail }, ...iss.others]
+  const short = (f: (typeof all)[number]): React.ReactNode => {
+    switch (f.kind) {
+      case 'bpm': return a?.bpm && b?.bpm ? `${b.bpm >= a.bpm ? '+' : '−'}${Math.abs(Math.round(b.bpm - a.bpm))} BPM` : 'Tempo'
+      case 'key': return <><span style={keyTint(a.key)}>{formatKey(a.key, notation)}</span><IconArrowRight size={11} /><span style={keyTint(b.key)}>{formatKey(b.key, notation)}</span></>
+      case 'drop': return `Energía ${fmtEnergy(energy[ia])} → ${fmtEnergy(energy[ib])}`
+      case 'ends': return 'Poco margen'
+      case 'avoid': return 'A evitar'
+      case 'peak': return `Tema ${ia + 1}`
+      case 'plateau': return `Temas ${ia + 1} a ${iss.at[iss.at.length - 1] + 1}`
+      default: return null
+    }
+  }
+  return (
+    <div className="sc-chips">
+      {all.slice(0, 3).map((f, i) => {
+        const text = i === 0 ? short(f) : null
+        return <Pill key={f.kind} tone={f.serious ? 'bad' : 'warn'} icon={<IssueIcon kind={f.kind} />} title={`${f.serious ? 'Importante. ' : ''}${f.detail ? `${f.title}: ${f.detail}` : f.title}`}>{text}</Pill>
+      })}
     </div>
   )
 }
@@ -428,19 +513,19 @@ function SuggestList({ state, tracks, notation, onClose, onInsert, onReplace, on
     } finally { setBusy(null) }
   }
   const fitTxt = (f: Suggestion['fit']['from_prev'], from: Track | undefined, to: string) => f && from
-    ? <span title={f.key}><span style={{ color: f.key_ok ? 'var(--ok)' : 'var(--warn)' }}>●</span> {to}: {pctTxt(f.bpm_pct)} · {f.key}</span>
+    ? <span title={f.key}><span style={{ color: f.key_ok ? 'var(--ok)' : 'var(--warn)' }}>●</span> {to}: <b>{pctTxt(f.bpm_pct)}</b> {f.key}</span>
     : null
   return (
     <div className="sc-sugg" onMouseEnter={(e) => e.stopPropagation()}>
       <div className="sc-sugg-h">
         <b>{label}</b>
-        <span className="muted">{state.items ? (state.items.length ? 'tempo y tono de los dos lados, y lo que ya mezclaste' : '') : 'Buscando…'}</span>
+        <span className="muted">{state.items ? '' : 'Buscando…'}</span>
         <span className="grow" />
-        {!editable && onDuplicate && <button className="btn ghost sm" onClick={onDuplicate} title="Esta lista no se puede editar en Batea: hacé una copia tuya para probar cambios">Hacer una copia editable</button>}
+        {!editable && onDuplicate && <button className="btn ghost sm" onClick={onDuplicate} title="Esta lista no se edita acá">Hacer una copia editable</button>}
         <button className="btn ghost sm" onClick={onClose}>Cerrar</button>
       </div>
       {state.error && <p className="muted">{state.error}</p>}
-      {state.items && !state.items.length && !state.error && <p className="muted">No encontré temas que entren bien de los dos lados. Probá con menos filtros o con otro universo.</p>}
+      {state.items && !state.items.length && !state.error && <p className="muted">No encontré temas que entren bien. Probá con otro universo.</p>}
       {state.items && state.items.length > 0 && (
         <ul>
           {state.items.map((s) => (
@@ -449,11 +534,13 @@ function SuggestList({ state, tracks, notation, onClose, onInsert, onReplace, on
               <div className="sc-sugg-t" onClick={() => select(s.id)}>
                 <div className="ellipsis"><b>{cleanTitle(s.track.title)}</b> <span className="muted">{s.track.artist}</span></div>
                 <div className="sc-sugg-fit num">
-                  <span>{fmtBpm(s.track.bpm)} BPM · {formatKey(s.track.key, notation) || 'sin tono'} · energía {fmtEnergy(s.track.energy_user ?? s.track.energy_fine ?? s.track.energy)}</span>
+                  <span>{fmtBpm(s.track.bpm)} BPM</span>
+                  <span style={keyTint(s.track.key)}>{formatKey(s.track.key, notation) || 'sin tono'}</span>
+                  <span>Energía {fmtEnergy(s.track.energy_user ?? s.track.energy_fine ?? s.track.energy)}</span>
                   {fitTxt(s.fit.from_prev, a, `desde el ${state.at}`)}
                   {fitTxt(s.fit.to_next, b, b ? `al ${state.mode === 'bridge' ? state.at + 1 : state.at + 2}` : '')}
                 </div>
-                {s.why.length > 0 && <div className="muted ellipsis">{s.why.join(' · ')}</div>}
+                {s.why.length > 0 && <div className="tpm" title={s.why.join(', ')}>{s.why.slice(0, 2).map((w) => <Pill sm key={w}>{w}</Pill>)}</div>}
               </div>
               {a && s.track.online && a.online && <button className="btn ghost sm" onClick={() => openMix(a.id, s.id)} title="Probar cómo entra después del anterior"><IconMix size={13} /> Probar</button>}
               {editable && <button className="btn sm" disabled={busy != null} onClick={() => use(s)}>{state.mode === 'bridge' ? 'Agregar acá' : 'Cambiar'}</button>}

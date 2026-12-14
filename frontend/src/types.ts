@@ -33,6 +33,12 @@ export interface Track {
   reviewed?: number
   /** pending = fuera de rekordbox sin analizar · error = no se pudo leer · rb = rekordbox no lo analizó */
   unanalyzed?: 'pending' | 'error' | 'rb' | null
+  /** puntuación de calidad 0-10 (null = sin ficha todavía) */
+  quality?: number | null
+  /** 1 = la nota incluye una medición de audio; 0 = solo de la ficha del archivo (provisional) */
+  quality_full?: number | null
+  /** 1 = falta medir según la ficha guardada */
+  quality_pending?: number
   tags: number[]
   online: boolean
 }
@@ -58,6 +64,7 @@ export interface Relation {
 }
 
 export interface TrackDetail extends Track {
+  path: string | null
   notes: string | null
   rb_comment: string | null
   key_raw: string | null
@@ -109,6 +116,21 @@ export interface Filters {
   rating_min?: number
   source?: string
   in_source?: string
+}
+
+export type AnalysisKind = 'music' | 'quality'
+
+export interface AnalysisQueue {
+  now: number | null
+  now_kind: AnalysisKind | null
+  ids: number[]
+  quality_ids: number[]
+}
+
+export interface AnalysisProgress extends AnalysisQueue {
+  job_id: string | null
+  completed_count: number
+  completed: { kind: AnalysisKind; id: number }[]
 }
 
 export interface Job {
@@ -166,6 +188,8 @@ export interface Grid {
   duration: number | null
   downbeats: number[]
   approx: boolean
+  /** grilla propia de un análisis anterior (o sin análisis): puede estar corrida y no sincroniza con otro tema */
+  stale?: boolean
   intro_bars: number | null
   outro_bars: number | null
 }
@@ -180,7 +204,7 @@ export interface KeyStatus {
   accuracy: { sample: number; exact: number; compatible: number; date: string } | null
 }
 
-export interface FoundFolder { folder: string; count: number; analyzed: number; offline: number }
+export interface FoundFolder { folder: string; count: number; analyzed: number; offline: number; pending_ids: number[] }
 export interface DiscoverState {
   folders: FoundFolder[]
   ignored: string[]
@@ -239,4 +263,76 @@ export interface SessionStats {
   pairs: { a: StatTrack; b: StatTrack; count: number }[]
   forgotten: StatTrack[]
   sessions: { id: number; name: string; date: string | null; tracks: number; minutes: number; bpm: number | null; energy: number | null; peak: number | null }[]
+}
+
+export interface QualityItem {
+  level: 'ok' | 'warn' | 'bad' | 'info'
+  text: string
+  short: string
+  /** cuánto resta a la nota (negativo) */
+  delta: number
+  key: string
+}
+
+export interface QualityReport {
+  score: number | null
+  grade: 'excelente' | 'bien' | 'aceptable' | 'floja' | 'mala' | null
+  label: string
+  provisional: boolean
+  items: QualityItem[]
+  info: { codec?: string; ext?: string; kbps?: number | null; sample_rate?: number | null; bits?: number | null; channels?: number | null; vbr?: boolean }
+  measure: {
+    lufs?: number | null; lra?: number | null; true_peak_db?: number | null; cutoff_hz?: number; hf_extent?: number | null
+    clip_runs_min?: number; corr_low?: number | null
+  } | null
+  updated: string | null
+  outdated: boolean
+}
+
+export interface QualitySummary {
+  total: number
+  rated: number
+  listened: number
+  grades: Partial<Record<NonNullable<QualityReport['grade']>, number>>
+  flags: { inflado: number; recodificado: number; cdj: number }
+  /** universo activo, si hay: los números son de ese universo */
+  universe: string | null
+}
+
+/** Plan de «Crear set» (GET /api/set/{crate}/plan): orden real de la caja y una transición por par de temas seguidos. */
+export interface SetPlanItem {
+  occ: number
+  track_id: number
+  title: string
+  artist: string | null
+  bpm: number | null
+  key: string | null
+  duration: number | null
+  online: boolean
+  /** disco externo del archivo que falta */
+  disk?: string | null
+  grid: 'rekordbox' | 'user' | 'analysis' | 'bpm' | 'none'
+  bars: number
+  intro_bars: number | null
+  outro_bars: number | null
+}
+
+export interface SetPlanTransition {
+  i: number
+  a: number
+  b: number
+  source: 'saved' | 'auto' | 'skip'
+  /** guardada: el JSON de la mezcla; automática: igual pero con `automation: null` (se arma con preset()); salteada: null */
+  mix: Record<string, unknown> | null
+  confidence: 'alta' | 'media' | 'baja' | null
+  reasons: string[]
+  warnings: string[]
+  skip_reason: 'same_track' | 'offline' | 'no_grid' | null
+}
+
+export interface SetPlan {
+  crate: { id: number; name: string; kind: string; editable: boolean }
+  truncated: boolean
+  items: SetPlanItem[]
+  transitions: SetPlanTransition[]
 }

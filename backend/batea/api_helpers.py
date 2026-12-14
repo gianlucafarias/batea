@@ -9,7 +9,7 @@ import sqlite3
 from functools import lru_cache
 from typing import Any
 
-from . import keys, universe
+from . import keys, quality, universe
 from .sources.base import KINDS
 
 VIRTUAL_CRATES = {
@@ -18,6 +18,7 @@ VIRTUAL_CRATES = {
     "local": "Tu música",
     "recent": "Agregados (60 días)",
     "top": "Mejor puntuados",
+    "quality_low": "Calidad floja",
     "hidden": "Eliminados de Batea",
 }
 
@@ -30,6 +31,9 @@ TRACK_COLUMNS = f"""
     t.intro_bars, t.outro_bars, t.breaks, t.date_added, t.play_count, t.last_played, t.source,
     t.rb_color AS color, (t.rb_id IS NOT NULL) AS in_rb, t.path, (t.artwork IS NOT NULL) AS has_art, t.year, t.filetype, t.bitrate, t.hidden,
     (t.key_source = 'batea') AS key_est, (t.reviewed IS NOT NULL) AS reviewed,
+    (SELECT q.score FROM track_quality q WHERE q.track_id = t.id) AS quality,
+    (SELECT q.full FROM track_quality q WHERE q.track_id = t.id) AS quality_full,
+    COALESCE((SELECT {quality.PENDING_SQL} FROM track_quality q WHERE q.track_id = t.id), 1) AS quality_pending,
     CASE WHEN t.source='local' AND t.analyzed IS NULL THEN 'pending'
          WHEN t.source='local' AND t.analyzed='error' THEN 'error'
          WHEN t.source='rekordbox' AND t.bpm IS NULL THEN 'rb' END AS unanalyzed
@@ -103,6 +107,8 @@ def crate_filter(c: sqlite3.Connection, crate: str | None) -> tuple[str | None, 
         return "t.date_added >= date('now','-60 day')", [], {}
     if crate == "top":
         return f"{EFFECTIVE_RATING} >= 4", [], {}
+    if crate == "quality_low":   # nota de calidad por debajo de 6 (quality.py): MP3 flojos, inflados, que no cargan en CDJ
+        return "t.id IN (SELECT track_id FROM track_quality WHERE score < 6)", [], {}
     if crate.startswith("artist:"):
         # temas del artista: como intérprete, en colaboraciones o como remixer (palabra completa, sin importar acentos)
         c.create_function("batea_artist", 4, _artist_match, deterministic=True)
@@ -112,10 +118,8 @@ def crate_filter(c: sqlite3.Connection, crate: str | None) -> tuple[str | None, 
     if crate.startswith("dir:"):
         # Carpeta real: temas cuya ruta está ahí, o que tienen una copia del archivo ahí
         # (rekordbox a veces guarda una ruta vieja y el archivo hoy vive en otro disco).
-        pre = dir_prefix(crate)
-        n = len(pre)
-        return ("(substr(t.path,1,?)=? OR t.id IN (SELECT ref_id FROM found_files "
-                "WHERE state IN ('copy','track') AND substr(path,1,?)=?))"), [n, pre, n, pre], {}
+        # Solo cuentan los archivos que siguen ahí: si lo movieron, deja de aparecer en la carpeta vieja.
+        return "t.id IN (SELECT value FROM json_each(?))", [json.dumps(_dir_track_ids(c, dir_prefix(crate)))], {}
     cid = int(crate)
     row = c.execute("SELECT kind, query FROM crates WHERE id=?", (cid,)).fetchone()
     if row and row["kind"] == "smart":
@@ -143,6 +147,48 @@ def _artist_match(name: str, *fields: str | None) -> int:
 
 def dir_prefix(crate: str) -> str:
     return crate[4:].rstrip("/") + "/"
+
+
+def _name_key(name: str) -> str:
+    """Nombre de archivo comparable: mismo Unicode (en Mac a veces viene descompuesto) y sin mayúsculas."""
+    return unicodedata.normalize("NFC", name).lower()
+
+
+class FileCheck:
+    """¿El archivo sigue ahí? Lista cada carpeta una sola vez (sin un stat por tema: ~18k temas en un SSD externo)
+    y compara nombres. Carpeta ilegible = archivo ausente. Disco desconectado: no se puede comprobar, se da por presente."""
+
+    def __init__(self) -> None:
+        self._dirs: dict[str, set[str]] = {}
+
+    def exists(self, path: str) -> bool:
+        if path.startswith("/Volumes/") and not _volume_mounted("/".join(path.split("/")[:3])):
+            return True
+        d, name = os.path.split(path)
+        names = self._dirs.get(d)
+        if names is None:
+            try:
+                names = {_name_key(x) for x in os.listdir(d)}
+            except OSError:
+                names = set()
+            self._dirs[d] = names
+        return _name_key(name) in names
+
+
+def _dir_track_ids(c: sqlite3.Connection, pre: str) -> list[int]:
+    """Temas que de verdad tienen su archivo en esa carpeta: por su ruta, o por una copia que encontró la búsqueda."""
+    n, here, ids = len(pre), FileCheck(), set()
+    for tid, path in c.execute("SELECT id, path FROM tracks WHERE substr(path,1,?)=?", (n, pre)):
+        if here.exists(path):
+            ids.add(tid)
+    try:
+        for tid, path in c.execute("SELECT ref_id, path FROM found_files WHERE state IN ('copy','track') "
+                                   "AND ref_id IS NOT NULL AND substr(path,1,?)=?", (n, pre)):
+            if here.exists(path):
+                ids.add(tid)
+    except sqlite3.OperationalError:  # base vieja sin la tabla de la búsqueda
+        pass
+    return list(ids)
 
 
 def _query_parts(c: sqlite3.Connection, crate: str | None, filters: dict, use_universe: bool) -> tuple[list[str], list]:
@@ -181,6 +227,8 @@ def query_tracks(c: sqlite3.Connection, crate: str | None, filters: dict, limit:
         order = "t.path"
     if crate and crate.startswith("artist:"):
         order = "t.date_added DESC, t.title"
+    if crate == "quality_low":
+        order = "(SELECT score FROM track_quality q WHERE q.track_id=t.id), t.id"
     if crate and crate.isdigit():
         kind = c.execute("SELECT kind FROM crates WHERE id=?", (int(crate),)).fetchone()
         if kind and kind["kind"] in ("playlist", "session", "user"):

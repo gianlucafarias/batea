@@ -15,10 +15,12 @@ interface SleeveProps {
   online?: boolean
   size?: 's' | 'm' | 'l'
   px?: number
+  /** tonalidad y BPM impresos en la tapa genérica; las cajas los omiten */
+  stamp?: boolean
 }
 
 /** Tapa del disco: la carátula real o un sobre genérico con el label del color de la tonalidad. */
-export const Sleeve = memo(function Sleeve({ id, title, artist, trackKey, bpm, hasArt, online = true, size = 'm', px = 200 }: SleeveProps) {
+export const Sleeve = memo(function Sleeve({ id, title, artist, trackKey, bpm, hasArt, online = true, size = 'm', px = 200, stamp = true }: SleeveProps) {
   const [failed, setFailed] = useState(false)
   if (hasArt && !failed) {
     return (
@@ -37,7 +39,7 @@ export const Sleeve = memo(function Sleeve({ id, title, artist, trackKey, bpm, h
       className={`sleeve gen${white ? ' white' : ''}`}
       style={{ ['--sleeve-bg' as string]: white ? undefined : bg, ['--label' as string]: keyColor(trackKey), ['--fs' as string]: `${fs}px`, ['--fs-s' as string]: `${Math.max(6, fs * 0.8)}px` }}
     >
-      {px >= 60 && (trackKey || bpm) ? (
+      {stamp && px >= 60 && (trackKey || bpm) ? (
         <span className="stamp">
           {trackKey && <b style={{ color: keyColor(trackKey) }}><KeyText k={trackKey} /></b>}
           {trackKey && bpm ? ' · ' : ''}{bpm ? `${Math.round(bpm)} BPM` : ''}
@@ -56,7 +58,7 @@ export const Sleeve = memo(function Sleeve({ id, title, artist, trackKey, bpm, h
   )
 })
 
-/** `est`: tonalidad calculada por Batea (rekordbox no la tenía); se marca con borde punteado. */
+/** `est`: tonalidad calculada por Batea (rekordbox no la tenía); se ve más tenue. El color sale de `--k`. */
 /** La tonalidad como texto, en la notación elegida en Ajustes. */
 export function KeyText({ k }: { k: string | null | undefined }) {
   const notation = useKeyNotation((s) => s.notation)
@@ -69,9 +71,9 @@ export function KeyBadge({ k, est }: { k: string | null | undefined; est?: boole
   const label = formatKey(k, notation)
   const all = allNotations(k)
   if (est) {
-    return <span className="keybadge est" title={`${all} · estimada por Batea (puede no coincidir con rekordbox)`} style={{ color: keyColor(k), borderColor: keyColor(k) }}>{label}</span>
+    return <span className="keybadge est txt" title={`${all} · estimada por Batea (puede no coincidir con rekordbox)`} style={{ ['--k' as string]: keyColor(k) }}>{label}</span>
   }
-  return <span className="keybadge" title={all} style={{ background: keyColor(k) }}>{label}</span>
+  return <span className="keybadge txt" title={all} style={{ ['--k' as string]: keyColor(k) }}>{label}</span>
 }
 
 export function energyColor(e: number): string {
@@ -81,14 +83,7 @@ export function energyColor(e: number): string {
 }
 
 export function EnergyMeter({ value, auto }: { value: number | null; auto?: boolean }) {
-  const v = value ?? 0
-  return (
-    <span className="energy" title={value ? `Energía ${value}/10${auto ? ' (estimada)' : ''}` : 'Sin energía'} style={{ ['--e-color' as string]: energyColor(v), opacity: auto ? 0.75 : 1 }}>
-      {Array.from({ length: 10 }, (_, i) => (
-        <i key={i} className={i < v ? 'on' : ''} style={{ height: `${30 + i * 7}%` }} />
-      ))}
-    </span>
-  )
+  return <span className="enum num" title={value ? `Energía ${value}/10${auto ? ' (estimada)' : ''}` : 'Sin energía'}>{value ?? '–'}</span>
 }
 
 export function EnergyEditor({ value, auto, onChange }: { value: number | null; auto: number | null; onChange: (v: number | null) => void }) {

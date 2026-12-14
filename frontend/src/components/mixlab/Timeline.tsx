@@ -59,7 +59,7 @@ const GROUPS: ReadonlyArray<{ id: LaneGroup; label: string }> = [
 ]
 const dbText = (db: number) => db <= KILL ? 'kill' : `${signed(Math.round(db * 2) / 2).replace('.', ',')} dB`
 const valueText = (lane: LaneId, v: number) => lane === 'x'
-  ? (Math.abs(v - 0.5) < 0.005 ? 'centro' : `${Math.round((1 - v) * 100)}% A · ${Math.round(v * 100)}% B`)
+  ? (Math.abs(v - 0.5) < 0.005 ? 'centro' : `${Math.round((1 - v) * 100)}% A y ${Math.round(v * 100)}% B`)
   : `${lane[0]} ${dbText(v)}`
 
 function fitMix({ A, timing, placement }: Props): View {
@@ -155,7 +155,7 @@ export const Timeline = memo(function Timeline(props: Props) {
       next[index] = { at, v }
       d.point.points = next
       data.current.onAutomation(lane, next)
-      d.readout = `${valueText(lane, v)} · compás ${(p.mixBar + 1 + at).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`
+      d.readout = `${valueText(lane, v)}\nCompás ${(p.mixBar + 1 + at).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`
       if (readout.current) { readout.current.hidden = false; readout.current.textContent = d.readout }
       return
     }

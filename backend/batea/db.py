@@ -209,6 +209,17 @@ CREATE TABLE IF NOT EXISTS track_sources (
 );
 CREATE INDEX IF NOT EXISTS idx_track_sources_ext ON track_sources(source, ext_id);
 
+-- Puntuación de calidad (quality.py): ficha técnica del archivo + lo medido al escucharlo
+CREATE TABLE IF NOT EXISTS track_quality (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    path TEXT, size INTEGER, mtime REAL,
+    info TEXT NOT NULL,              -- JSON de quality.inspect
+    measure TEXT,                    -- JSON de quality.measure (NULL = todavía no se escuchó)
+    ver INTEGER,                     -- quality.QUALITY_VERSION de la medición
+    score REAL, full INTEGER NOT NULL DEFAULT 0,
+    updated TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Universos: subconjuntos de trabajo (ej. "Techno") definidos por cajas/carpetas
 CREATE TABLE IF NOT EXISTS universes (
     id INTEGER PRIMARY KEY,
@@ -227,6 +238,8 @@ MIGRATIONS = [
     ("crates", "source", "TEXT"),          # user | rekordbox | traktor | serato…
     ("user_cues", "color", "TEXT"),        # "r,g,b" de la cue
     ("crates", "home_position", "INTEGER"),  # orden elegido en la pantalla de Bateas (la sincronización no lo toca)
+    ("tracks", "rb_offset_ms", "REAL"),      # cuánto más tarde cae todo en la línea de rekordbox (MP3: timeline.py); NULL = sin calcular
+    ("tracks", "rb_offset_ver", "INTEGER"),  # timeline.OFFSET_VERSION con que se calculó rb_offset_ms; otro valor/NULL = a recalcular cuando el archivo esté
     ("tracks", "analysis_ver", "INTEGER"),   # versión del análisis propio (analysis.ANALYSIS_VERSION); NULL = anterior a la 2
     ("tracks", "key_ver", "INTEGER"),        # versión del detector de tono con que Batea estimó key (keyfill.KEY_VERSION)
     ("tracks", "energy_fine", "REAL"),       # energía 1-10 con decimales en escala lineal (features.rank_energy), para los gráficos
@@ -352,12 +365,29 @@ def init() -> None:
                         (name, cat, color, "user", pos),
                     )
                     pos += 1
-        # energía: una vez, con el análisis propio traducido a la escala de rekordbox (antes quedaba todo en 10)
-        if get_meta(c, "energy_scale") != "3":
+        # Migra las estimaciones guardadas a la escala continua sin volver a decodificar el audio.
+        if get_meta(c, "energy_scale") != "5":
             from .features import rank_energy
 
+            # Retira las notas del experimento que no tenían estimación original.
+            columns = {r["name"] for r in c.execute("PRAGMA table_info(tracks)")}
+            if "energy_v3" in columns:
+                c.execute("UPDATE tracks SET energy_auto=NULL, energy_fine=NULL "
+                          "WHERE energy_v3 IS NOT NULL AND energy_raw IS NULL")
             rank_energy(c)
-            set_meta(c, "energy_scale", "3")
+            set_meta(c, "energy_scale", "5")
+        # puntuación de calidad: si cambiaron las reglas, se recalculan las notas guardadas (no se reescucha nada)
+        from .quality import SCORE_VERSION, rescore_all
+
+        if get_meta(c, "quality_rules") != str(SCORE_VERSION):
+            rescore_all(c)
+            set_meta(c, "quality_rules", str(SCORE_VERSION))
+        # rb_offset_ms guardado con otra definición (timeline.OFFSET_VERSION): se pasa a la actual
+        from . import timeline
+
+        if get_meta(c, "rb_offset_ver") != str(timeline.OFFSET_VERSION):
+            timeline.migrate_offsets(c)
+            set_meta(c, "rb_offset_ver", str(timeline.OFFSET_VERSION))
         if get_meta(c, "hotkeys_seeded") is None:
             for name, key in DEFAULT_HOTKEYS.items():
                 c.execute("UPDATE tags SET hotkey=? WHERE name=? AND source='user' AND hotkey IS NULL", (key, name))

@@ -8,7 +8,7 @@ import threading
 import time
 import unicodedata
 
-from . import config, traktor_broadcast
+from . import config, plataforma, traktor_broadcast
 from .live_base import LiveReading, PlayRef
 from .sources.traktor import _FACTORY_DIRS
 
@@ -16,15 +16,15 @@ APP = "traktor"
 LABEL = "Traktor"
 _NOTE = "Activá Broadcasting en Traktor para saber qué suena"
 _PROCESS_PATTERN = r"(^|/)traktor[^/]*[.]app/Contents/MacOS/traktor|^traktor( pro)?( [34])?$"
-_IGNORE_PREFIXES = ("/applications/", "/system/", "/library/", "/usr/", "/private/var/")
+_IGNORE_PREFIXES = ("/applications/", "/system/", "/library/", "/usr/", "/private/var/") + plataforma.prefijos_sistema()
 _AUDIO_EXTS = config.AUDIO_EXTS | {".aac", ".oga", ".opus", ".wma"}
 _SCAN_INTERVAL = 2.0
 
 
 def _traktor_pids() -> tuple[int, ...]:
     try:
-        result = subprocess.run(
-            ["/usr/bin/pgrep", "-if", _PROCESS_PATTERN], capture_output=True, text=True, timeout=2,
+        result = plataforma.procesos(
+            "-if", _PROCESS_PATTERN, programa="traktor", capture_output=True, text=True, timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ()
@@ -37,17 +37,11 @@ def running() -> bool:
 
 def _open_audio_files(pids: tuple[int, ...]) -> list[str] | None:
     try:
-        result = subprocess.run(
-            ["/usr/sbin/lsof", "-n", "-P", "-p", ",".join(map(str, pids)), "-Fn"],
-            capture_output=True, text=True, timeout=5,
-        )
+        rutas = plataforma.rutas_abiertas(pids)
     except (OSError, subprocess.TimeoutExpired):
         return None
     files = {}
-    for line in result.stdout.splitlines():
-        if not line.startswith("n/"):
-            continue
-        path = line[1:]
+    for path in rutas:
         lower_path = path.casefold()
         if os.path.splitext(lower_path)[1] not in _AUDIO_EXTS:
             continue

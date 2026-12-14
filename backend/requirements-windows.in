@@ -1,0 +1,14 @@
+# Dependencias para Windows (x86_64). Mismas librerías que pyproject.toml, pero sin Essentia (no tiene versión para Windows;
+# la tonalidad usa librosa, igual que en el build de Intel) y con psutil (procesos y archivos abiertos en plataforma.py).
+# pywebview trae pythonnet solo en Windows (Requires-Dist: pythonnet; sys_platform == "win32"): no hace falta nombrarlo.
+# pyrekordbox trae sqlcipher3-wheels (ruedas para Windows en PyPI) y psutil: tampoco hace falta nombrarlos.
+fastapi>=0.163.1
+librosa>=1.0.1
+mcp>=2
+mutagen>=1.48.1
+numpy>=2.5.4
+psutil>=5.9
+pyrekordbox>=0.5.0
+pywebview>=6.2.1
+soundfile>=0.14.0
+uvicorn[standard]>=0.54.0

@@ -70,6 +70,8 @@ def _bring_to_front(window) -> None:
         window.show()
     except Exception:  # noqa: BLE001
         pass
+    if sys.platform == "win32":   # AppKit es solo de macOS
+        return
     try:
         from AppKit import NSApplication
         from PyObjCTools import AppHelper
@@ -130,18 +132,18 @@ def _run_module_mode() -> bool:
 def _log_to_file() -> None:
     """Empaquetada y abierta desde el Finder no hay terminal: los errores van a ~/Library/Logs/Batea.log
     (igual que con el lanzador de make_app.sh)."""
-    from . import runtime
+    from . import plataforma, runtime
 
     if not runtime.frozen() or sys.stderr is not None and sys.stderr.isatty():
         return
     try:
-        log = os.path.expanduser("~/Library/Logs")
+        log = str(plataforma.carpeta_logs())
         os.makedirs(log, exist_ok=True)
         fd = os.open(os.path.join(log, "Batea.log"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         os.dup2(fd, 1)
         os.dup2(fd, 2)
-        sys.stdout = os.fdopen(1, "w", buffering=1)
-        sys.stderr = os.fdopen(2, "w", buffering=1)
+        sys.stdout = os.fdopen(1, "w", buffering=1, encoding="utf-8")
+        sys.stderr = os.fdopen(2, "w", buffering=1, encoding="utf-8")
     except OSError:
         pass
 
@@ -169,20 +171,20 @@ def _fresh_webview_cache() -> None:
 
     from . import config as cfg, runtime
 
-    if not runtime.frozen():
+    if sys.platform == "win32" or not runtime.frozen():   # el caché de WebKit es solo de macOS
         return
     info = runtime.build_info()
     stamp = f"{info.get('version')}:{info.get('fingerprint')}"
     marker = cfg.APP_DIR / "webview-version"
     try:
-        if marker.read_text() == stamp:
+        if marker.read_text(encoding="utf-8") == stamp:
             return
     except OSError:
         pass
     shutil.rmtree(Path.home() / "Library" / "Caches" / "app.batea.mac" / "WebKit", ignore_errors=True)
     try:
         cfg.APP_DIR.mkdir(parents=True, exist_ok=True)
-        marker.write_text(stamp)
+        marker.write_text(stamp, encoding="utf-8")
     except OSError:
         pass
 
@@ -239,7 +241,7 @@ def main() -> None:
 
 def start_menubar():
     """Ícono de la barra de arriba (proceso aparte; se cierra solo si Batea se cierra)."""
-    if os.environ.get("BATEA_NO_MENUBAR"):
+    if os.environ.get("BATEA_NO_MENUBAR") or sys.platform == "win32":   # la barra de menús es solo de macOS
         return None
     import subprocess
     from pathlib import Path

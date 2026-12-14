@@ -11,7 +11,10 @@ import { bandLane, groupOf, parseSaved, preset, scale, upsert, type Automation, 
 import { CenterMixer, DeckEQ, MixHelp, Stepper, type TransitionLength } from './mixlab/Controls'
 import { Timeline, type TimelineHandle } from './mixlab/Timeline'
 import { barAt, beatAt, clamp, defaultEntry, FLAT_TUNE, KEY_LIMIT, keyMatch, makeDeck, phaseOffset, playbackRate, shiftKey, signed, TEMPO_LIMIT, type Deck, type DeckTune, type Placement, type Side, type Transition } from './mixlab/model'
+import { AudioExportButton } from './set/AudioExportDialog'
+import { mixExportSource } from './mixlab/mixExport'
 import { DEFAULT_MANUAL, useMixAudio, type DeckSound, type ManualMix } from './mixlab/useMixAudio'
+import { loadWave2 } from './wave'
 
 function keyRelation(a: string | null, b: string | null, detune = 0): { text: string; tone: 'ok' | 'mid' | 'bad' | 'none' } {
   const pa = parseKey(a), pb = parseKey(b)
@@ -32,7 +35,7 @@ const INITIAL_PLACEMENT: Placement = { mixBar: 0, startBar: 0, nudge: 0 }
 export function MixLab() {
   const mix = useApp((s) => s.mix)
   if (!mix) return null
-  return <MixInner key={`${mix.a}-${mix.b}`} a={mix.a} b={mix.b} />
+  return <MixInner key={`${mix.a}-${mix.b}`} a={mix.a} b={mix.b} initial={mix.initial ?? null} override={!!mix.override} />
 }
 
 const pct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1).replace('.', ',')}`
@@ -68,10 +71,11 @@ function DeckCard({ deck: d, side, tempo, semis, keylock }: { deck: Deck; side: 
   )
 }
 
-function MixInner({ a, b }: { a: number; b: number }) {
+function MixInner({ a, b, initial, override }: { a: number; b: number; initial: SavedMix | null; override: boolean }) {
   const closeMix = useApp((s) => s.closeMix)
   const openMix = useApp((s) => s.openMix)
   const toast = useApp((s) => s.toast)
+  const trackJob = useApp((s) => s.trackJob)
   const bump = useApp((s) => s.bump)
   const [decks, setDecks] = useState<{ A: Deck; B: Deck } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -103,35 +107,37 @@ function MixInner({ a, b }: { a: number; b: number }) {
   useEffect(() => {
     let alive = true
     Promise.all([api.track(a), api.track(b), api.grid(a), api.grid(b),
-      api.waveform(a, 2400).catch(() => null), api.waveform(b, 2400).catch(() => null),
+      api.waveform(a, 2400).catch(() => null), api.waveform(b, 2400).catch(() => null), loadWave2(a), loadWave2(b),
       api.mixSettings(a, b).then((r) => parseSaved(r.saved)).catch(() => null),
       api.cues(a).then((r) => r.cues).catch(() => [] as CueDto[]), api.cues(b).then((r) => r.cues).catch(() => [] as CueDto[])])
-      .then(([ta, tb, ga, gb, wa, wb, saved, ca, cb]) => {
+      .then(([ta, tb, ga, gb, wa, wb, w2a, w2b, saved, ca, cb]) => {
+        // sin mezcla guardada para el par, arranca de la que traía la vista Set (automática o editada sin fijar)
+        const start = override && initial ? initial : saved ?? initial
         if (!alive) return
         setCuesA(ca); setCuesB(cb)
-        const A = makeDeck(ta, ga, wa), B = makeDeck(tb, gb, wb)
-        if (saved) {
+        const A = makeDeck(ta, ga, wa, w2a), B = makeDeck(tb, gb, wb, w2b)
+        if (start) {
           // la mezcla que dejaste armada: mismas posiciones y curvas (acotadas por si la grilla cambió)
           setPlacement({
-            mixBar: clamp(Math.round(saved.mixBar), 0, A.db.length - 1),
-            startBar: clamp(Math.round(saved.startBar), 0, B.db.length - 1),
-            nudge: clamp(saved.nudge, -4 * A.bar, 4 * A.bar),
+            mixBar: clamp(Math.round(start.mixBar), 0, A.db.length - 1),
+            startBar: clamp(Math.round(start.startBar), 0, B.db.length - 1),
+            nudge: clamp(start.nudge, -4 * A.bar, 4 * A.bar),
           })
-          setStyle(saved.style)
-          setLength(([8, 16, 32, 64].includes(saved.length) ? saved.length : 16) as TransitionLength)
-          setAutomation(saved.automation)
-          setCustom(saved.custom)
-          if (saved.tune) setTune({
-            tempoA: clamp(saved.tune.tempoA, -TEMPO_LIMIT.A, TEMPO_LIMIT.A), tempoB: clamp(saved.tune.tempoB, -TEMPO_LIMIT.B, TEMPO_LIMIT.B),
-            keyA: clamp(Math.round(saved.tune.keyA), -KEY_LIMIT, KEY_LIMIT), keyB: clamp(Math.round(saved.tune.keyB), -KEY_LIMIT, KEY_LIMIT), sync: saved.tune.sync,
+          setStyle(start.style)
+          setLength(([8, 16, 32, 64].includes(start.length) ? start.length : 16) as TransitionLength)
+          setAutomation(start.automation)
+          setCustom(start.custom)
+          if (start.tune) setTune({
+            tempoA: clamp(start.tune.tempoA, -TEMPO_LIMIT.A, TEMPO_LIMIT.A), tempoB: clamp(start.tune.tempoB, -TEMPO_LIMIT.B, TEMPO_LIMIT.B),
+            keyA: clamp(Math.round(start.tune.keyA), -KEY_LIMIT, KEY_LIMIT), keyB: clamp(Math.round(start.tune.keyB), -KEY_LIMIT, KEY_LIMIT), sync: start.tune.sync,
           })
-          setSavedMix(saved)
+          if (saved) setSavedMix(saved)
         } else setPlacement({ ...INITIAL_PLACEMENT, mixBar: defaultEntry(A) })
         setDecks({ A, B })
       })
       .catch((e: Error) => { if (alive) setError(e.message) })
     return () => { alive = false }
-  }, [a, b])
+  }, [a, b, initial, override])
 
   const syncRatio = useMemo(() => decks ? playbackRate(decks.A, decks.B) : 1, [decks])
   // velocidad real de cada deck; `rate` es cuánto avanza B por segundo de A (lo que usa la grilla)
@@ -259,6 +265,7 @@ function MixInner({ a, b }: { a: number; b: number }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null
+      if (target?.closest('.audio-export')) return
       if (pickB) {                                  // el selector de B maneja su teclado; Esc solo lo cierra a él
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPickB(false) }
         return
@@ -327,6 +334,8 @@ function MixInner({ a, b }: { a: number; b: number }) {
   const { A, B } = decks
   const { mixT, cueT, durA } = timing
   const online = A.t.online && B.t.online
+  const staleIds = [A, B].filter((d) => d.g.stale).map((d) => d.t.id)
+  const staleSides = A.g.stale && B.g.stale ? 'A y B' : A.g.stale ? 'A' : 'B'
   const canPlay = online && media.A.duration !== null && media.B.duration !== null && primed
   const keyA = shiftKey(A.t.key, semisA), keyB = shiftKey(B.t.key, semisB)
   const fraction = (v: number) => v - Math.round(v)
@@ -371,6 +380,8 @@ function MixInner({ a, b }: { a: number; b: number }) {
           <div className="mx-header-controls">
             <button className="btn ghost sm icon" aria-label="Invertir A y B" title="Invertir A y B" onClick={() => openMix(b, a)}><IconSwap size={16} /></button>
             <button className="btn ghost sm" title="Probar A con otro tema" onClick={() => setPickB(true)}><IconMix size={14} /> Cambiar B</button>
+            <AudioExportButton disabled={!online} source={() => mixExportSource(A, B,
+              { v: 1, mixBar, startBar, nudge, style, length, custom, automation, tune }, keylock, [media.A.duration, media.B.duration])} />
             <MixHelp open={help} toggle={() => setHelp((v) => !v)} />
             <button className="btn ghost sm icon" onClick={closeMix} aria-label="Cerrar" title="Cerrar (Esc)"><IconX size={16} /></button>
           </div>
@@ -407,7 +418,12 @@ function MixInner({ a, b }: { a: number; b: number }) {
           </label>
           <span className={`mx-status ellipsis${audioError ? ' error' : ''}`} title={status}>{status}</span>
           <div className="mx-transport-end">
-            {(A.g.approx || B.g.approx) && <span className="mx-grid-source" title={`Batea calculó la grilla de ${A.g.approx && B.g.approx ? 'A y B' : A.g.approx ? 'A' : 'B'}`}>Grilla estimada</span>}
+            {staleIds.length > 0
+              ? <span className="mx-grid-source" title={`La grilla de ${staleSides} viene de un análisis anterior y puede estar corrida: los dos temas no quedan sincronizados. Reanalizarlos la corrige; al terminar, vuelve a abrir la mezcla.`}>
+                Grilla de un análisis anterior{' '}
+                <button className="link-quiet" onClick={() => { api.analyzeTracks(staleIds, []).then(trackJob).catch((e: Error) => toast(e.message, 'error')) }}>Reanalizar</button>
+              </span>
+              : (A.g.approx || B.g.approx) && <span className="mx-grid-source" title={`Batea calculó la grilla de ${A.g.approx && B.g.approx ? 'A y B' : A.g.approx ? 'A' : 'B'}`}>Grilla estimada</span>}
             <span className="mx-phase num" title="Fase de B en la entrada respecto al beat más cercano de A">B {signed(relativePhase)} ms</span>
           </div>
         </div>
@@ -453,7 +469,7 @@ function MixInner({ a, b }: { a: number; b: number }) {
                 onStep={(dir, e) => stepPhase(dir, e.shiftKey, e.altKey)} onReset={() => setPlacementPatch({ nudge: 0 })} />
             </div>
             <div className="mx-steppers two">
-              <Stepper label={tune.sync ? 'Tempo de B · sync' : 'Tempo de B'} value={round1(tempoB)} display={pct(tempoB)}
+              <Stepper label={tune.sync ? 'Tempo de B (sync)' : 'Tempo de B'} value={round1(tempoB)} display={pct(tempoB)}
                 min={-TEMPO_LIMIT.B} max={TEMPO_LIMIT.B} unit="%" resetTitle="Volver a sync con A"
                 onStep={(dir, e) => stepTempo('B', dir, e.shiftKey)} onReset={() => setSync(true)} />
               <Stepper label="Tono de B" value={tune.keyB} display={semi(tune.keyB)}

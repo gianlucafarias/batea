@@ -16,11 +16,11 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import runtime
+from . import plataforma, runtime
 
 HOME = Path.home()
 BACKEND = Path(__file__).resolve().parent.parent
-PYTHON = BACKEND / ".venv" / "bin" / "python"
+PYTHON = plataforma.python_del_venv(BACKEND)
 NAME = "batea"
 
 
@@ -51,32 +51,32 @@ def _status(entry: dict | None) -> str:
 
 def _write_checked(path: Path, text: str, check) -> None:
     """Escribe con copia previa; si el resultado no pasa `check`, deja el archivo como estaba."""
-    old = path.read_text() if path.exists() else None
+    old = path.read_text(encoding="utf-8") if path.exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
     if old is not None:
-        (path.parent / (path.name + ".batea-bak")).write_text(old)
+        (path.parent / (path.name + ".batea-bak")).write_text(old, encoding="utf-8")
     tmp = path.with_name(path.name + ".batea-tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     try:
-        check(tmp.read_text())
+        check(tmp.read_text(encoding="utf-8"))
     except Exception as e:
         tmp.unlink(missing_ok=True)
         raise RuntimeError(f"No modifiqué {path}: el resultado no era válido ({e})") from e
     if old is not None and path.exists():
         os.chmod(tmp, path.stat().st_mode & 0o777)
-    tmp.replace(path)
+    plataforma.reemplazar(tmp, path)
 
 
 # ------------------------------------------------------------------ JSON (Cursor, Claude Desktop)
 def _json_get(path: Path) -> dict | None:
     try:
-        return (json.loads(path.read_text()).get("mcpServers") or {}).get(NAME)
+        return (json.loads(path.read_text(encoding="utf-8")).get("mcpServers") or {}).get(NAME)
     except (OSError, ValueError, AttributeError):
         return None
 
 
 def _json_set(path: Path, entry: dict | None) -> None:
-    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {}
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.read_text(encoding="utf-8").strip() else {}
     if not isinstance(data, dict):
         raise RuntimeError(f"{path} no tiene el formato esperado")
     servers = data.setdefault("mcpServers", {})
@@ -115,13 +115,13 @@ def _toml_strip(text: str) -> str:
 
 def _codex_get() -> dict | None:
     try:
-        return tomllib.loads(CODEX.read_text()).get("mcp_servers", {}).get(NAME)
+        return tomllib.loads(CODEX.read_text(encoding="utf-8")).get("mcp_servers", {}).get(NAME)
     except (OSError, tomllib.TOMLDecodeError):
         return None
 
 
 def _codex_set(on: bool) -> None:
-    text = CODEX.read_text() if CODEX.exists() else ""
+    text = CODEX.read_text(encoding="utf-8") if CODEX.exists() else ""
     tomllib.loads(text)   # si ya estaba roto, no lo toco
     text = _toml_strip(text)
     if on:
@@ -144,7 +144,7 @@ CLAUDE_JSON = HOME / ".claude.json"
 
 
 def _claude_bin() -> str | None:
-    for p in (HOME / ".local" / "bin" / "claude", Path("/opt/homebrew/bin/claude"), Path("/usr/local/bin/claude")):
+    for p in plataforma.candidatos_claude():
         if p.exists():
             return str(p)
     return shutil.which("claude")
@@ -152,7 +152,7 @@ def _claude_bin() -> str | None:
 
 def _claude_get() -> dict | None:
     try:
-        return (json.loads(CLAUDE_JSON.read_text()).get("mcpServers") or {}).get(NAME)
+        return (json.loads(CLAUDE_JSON.read_text(encoding="utf-8")).get("mcpServers") or {}).get(NAME)
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -161,7 +161,7 @@ def _claude_set(on: bool) -> None:
     b = _claude_bin()
     if not b:
         raise RuntimeError("No encuentro el comando claude")
-    env = {**os.environ, "PATH": f"{Path(b).parent}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"}
+    env = {**os.environ, "PATH": plataforma.path_para_claude(b)}
     run = lambda *a: subprocess.run([b, "mcp", *a], capture_output=True, text=True, timeout=60, env=env, cwd=str(HOME))  # noqa: E731
     if _claude_get() is not None:
         run("remove", "--scope", "user", NAME)
@@ -175,7 +175,7 @@ def _claude_set(on: bool) -> None:
 
 # ------------------------------------------------------------------ catálogo
 CURSOR = HOME / ".cursor" / "mcp.json"
-DESKTOP = HOME / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+DESKTOP = plataforma.config_claude_desktop()
 
 AGENTS = [
     {"id": "claude_code", "name": "Claude Code", "file": str(CLAUDE_JSON),
@@ -185,11 +185,11 @@ AGENTS = [
      "note": "La app y la terminal de Codex comparten esta configuración; T3 Code también la usa con Codex.",
      "installed": lambda: CODEX.parent.exists() or shutil.which("codex") is not None, "get": _codex_get, "set": _codex_set},
     {"id": "cursor", "name": "Cursor", "file": str(CURSOR), "note": "",
-     "installed": lambda: CURSOR.parent.exists() or Path("/Applications/Cursor.app").exists(),
+     "installed": lambda: CURSOR.parent.exists() or plataforma.cursor_instalado(),
      "get": lambda: _json_get(CURSOR), "set": lambda on: _json_set(CURSOR, spec() if on else None)},
     {"id": "claude_desktop", "name": "Claude (app de escritorio)", "file": str(DESKTOP),
      "note": "Después de conectar hay que cerrar y abrir la app de Claude.",
-     "installed": lambda: Path("/Applications/Claude.app").exists() or DESKTOP.parent.exists(),
+     "installed": lambda: plataforma.claude_desktop_instalado() or DESKTOP.parent.exists(),
      "get": lambda: _json_get(DESKTOP), "set": lambda on: _json_set(DESKTOP, spec() if on else None)},
 ]
 
@@ -223,22 +223,46 @@ def test() -> dict:
     import selectors
     import time
 
+    es_windows = plataforma.ES_WINDOWS
     s = spec()
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "batea-test", "version": "1"}}}
     msgs = [init, {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
     p = subprocess.Popen([s["command"], *s["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, cwd=str(HOME), env={**os.environ, **s["env"]})
+                         text=True, cwd=str(HOME), env={**os.environ, **s["env"]},
+                         **({"encoding": "utf-8", "errors": "replace"} if es_windows else {}))
     try:
         p.stdin.write("".join(json.dumps(m) + "\n" for m in msgs))
         p.stdin.flush()
-        sel = selectors.DefaultSelector()
-        sel.register(p.stdout, selectors.EVENT_READ)
+        if es_windows:      # selectors no sirve con pipes en Windows: un hilo lee y deja las líneas en una cola
+            import queue
+            import threading
+
+            lines: queue.Queue = queue.Queue()
+
+            def _reader() -> None:
+                for ln in iter(p.stdout.readline, ""):
+                    lines.put(ln)
+                lines.put("")
+
+            threading.Thread(target=_reader, daemon=True).start()
+
+            def read_line() -> str | None:
+                try:
+                    return lines.get(timeout=0.5)
+                except queue.Empty:
+                    return None
+        else:
+            sel = selectors.DefaultSelector()
+            sel.register(p.stdout, selectors.EVENT_READ)
+
+            def read_line() -> str | None:
+                return p.stdout.readline() if sel.select(timeout=0.5) else None
         deadline, buf = time.time() + 60, ""
         while time.time() < deadline and p.poll() is None:
-            if not sel.select(timeout=0.5):
+            line = read_line()
+            if line is None:
                 continue
-            line = p.stdout.readline()
             if not line:
                 break
             buf = line

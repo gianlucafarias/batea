@@ -35,16 +35,14 @@ export function AgentsPanel() {
 
   return (
     <div className="settings-agents">
-        <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-          Conectá Claude, Codex o Cursor para preguntarle por tu librería o pedirle que arme sets. El agente puede leer y crear cajas, nada más.
-        </p>
+        <p className="muted" style={{ margin: 0 }}>Preguntale por tu librería o pedile sets. Solo lee y crea cajas.</p>
 
         {!list ? <div className="muted">Buscando agentes instalados…</div> : (
-          <div style={{ display: 'grid', gap: 8 }}>
+          <div className="agent-list">
             {installed.map((a) => {
               const st = STATUS[a.status]
               return (
-                <div key={a.id} className="card" style={{ padding: '12px 14px', gap: 6, background: 'var(--bg-2)' }}>
+                <div key={a.id} className="agent-row" title={`Se guarda en ${a.file}`}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <b style={{ flex: 1 }}>{a.name}</b>
                     <span style={{ fontSize: 12, color: st.color, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -52,13 +50,11 @@ export function AgentsPanel() {
                     </span>
                     {a.status === 'on'
                       ? <button className="btn sm ghost" disabled={busy === a.id} onClick={() => change(a, false)}>{busy === a.id ? '…' : 'Desconectar'}</button>
-                      : <button className="btn sm primary" disabled={busy === a.id || !list.ready} onClick={() => change(a, true)}>
+                      : <button className="btn sm" disabled={busy === a.id || !list.ready} onClick={() => change(a, true)}>
                           {busy === a.id ? 'Conectando…' : a.status === 'stale' ? 'Actualizar' : 'Conectar'}
                         </button>}
                   </div>
-                  <div className="faint" style={{ fontSize: 11.5, lineHeight: 1.45 }}>
-                    {a.note && <>{a.note} </>}Se guarda en <span className="mono">{a.file}</span>.
-                  </div>
+                  {a.note && <div className="faint" style={{ fontSize: 11.5 }}>{a.note}</div>}
                 </div>
               )
             })}

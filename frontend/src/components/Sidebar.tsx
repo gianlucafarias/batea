@@ -3,11 +3,12 @@ import { api } from '../api'
 import { CORE_SOURCES, crateSource, isQueuedJob, isSessionCrate, sourceLabel } from '../sources'
 import { useApp } from '../store'
 import type { Crate } from '../types'
-import { BrandMark, IconChevron, IconCrate, IconExport, IconEye, IconEyeOff, IconInbox, IconMap, IconPlus, IconTag, IconSettings, IconChart } from './icons'
+import { BrandMark, IconChevron, IconCrate, IconExport, IconEye, IconEyeOff, IconInbox, IconMap, IconPlus, IconTag, IconSettings, IconChart, IconHelp, IconList } from './icons'
 import { FolderTree } from './FolderTree'
 import { SourcesNotice } from './Sources'
 import { UniverseSwitcher } from './Universe'
 import { useFluidHover } from '../lib/fluidHover'
+import { UpdatePill } from './UpdateCard'
 
 function Tree({ nodes, all, depth, showHidden, empty }: { nodes: Crate[]; all: Crate[]; depth: number; showHidden: boolean; empty: Set<number | string> }) {
   const { crateId, view, go, loadMeta } = useApp()
@@ -74,7 +75,7 @@ function ProgramTree({ kind, crates, empty }: { kind: string; crates: Crate[]; e
       <div className="side-h">
         <span className="eyebrow">{sourceLabel(kind)}</span>
         {hiddenCount > 0 && (
-          <button className="faint" style={{ fontSize: 11 }} onClick={() => setShowHidden(!showHidden)}>
+          <button className="muted note" onClick={() => setShowHidden(!showHidden)}>
             {showHidden ? 'ocultar' : `+${hiddenCount} ocultas`}
           </button>
         )}
@@ -84,10 +85,10 @@ function ProgramTree({ kind, crates, empty }: { kind: string; crates: Crate[]; e
         <>
           <div className="side-h side-history">
             <button className="eyebrow" aria-expanded={showSessions} onClick={() => setShowSessions(!showSessions)}>
-              Historial de sesiones {showSessions ? '−' : '+'}
+              Historial de sesiones
             </button>
             <button className={`side-stats${statsOn ? ' on' : ''}`} onClick={() => useApp.getState().go('sessions')}
-              title="Estadísticas de tus sesiones: curva típica, temas de peak, pasadas que repetís" aria-label="Estadísticas de tus sesiones">
+              title="Estadísticas de tus sesiones" aria-label="Estadísticas de tus sesiones">
               <IconChart size={14} />
             </button>
           </div>
@@ -99,7 +100,7 @@ function ProgramTree({ kind, crates, empty }: { kind: string; crates: Crate[]; e
 }
 
 export function Sidebar() {
-  const { view, crateId, go, crates, virtualCrates, jobs, status, toast, setExportOpen, setSettings, loadMeta, openTagger, update } = useApp()
+  const { view, crateId, go, crates, jobs, status, toast, setExportOpen, setSettings, loadMeta, openTagger } = useApp()
   const [showFolders, setShowFolders] = useState(true)
   const navHover = useFluidHover<HTMLElement>()
   const listHover = useFluidHover<HTMLDivElement>()
@@ -158,41 +159,30 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand"><BrandMark /><span className="brand-name">batea</span></div>
-      <button className="side-version" onClick={() => setSettings('about')}
-        title={update?.update_available ? `Hay una versión nueva: ${update.latest}` : 'Acerca de Batea y actualizaciones'}>
-        <span className="num">{status?.version ? `v${status.version.version}` : 'v…'}</span>
-        {status?.version?.fingerprint === 'dev' && <span className="faint">desarrollo</span>}
-        {update?.update_available && <i className="side-version-dot" aria-label="Hay una actualización" />}
-      </button>
+      <UpdatePill />
       <UniverseSwitcher />
       <nav className="nav" ref={navHover.ref}>
         {navHover.highlight}
         <button data-fh data-tour="nav-home" className={view === 'home' ? 'on' : ''} onClick={() => go('home')}><IconCrate /> Bateas</button>
+        <button data-fh className={view === 'crate' && crateId === 'all' ? 'on' : ''} onClick={() => go('crate', 'all')}>
+          <IconList size={16} /> Toda la colección
+        </button>
         <button data-fh data-tour="nav-map" className={view === 'map' ? 'on' : ''} onClick={() => go('map')}><IconMap /> Mapa</button>
         <button data-fh data-tour="nav-tagger" className={view === 'tagger' ? 'on' : ''} onClick={startTagging} title="Etiquetar con el teclado los temas sin clasificar">
           <IconTag /> Etiquetar
-          {status?.inbox ? <span className="count">{status.inbox.toLocaleString('es-AR')}</span> : null}
         </button>
         <button data-fh data-tour="nav-inbox" className={view === 'inbox' ? 'on' : ''} onClick={() => go('inbox')}>
           <IconInbox /> Analizar e importar
-          {status?.local ? <span className="count">{status.local}</span> : null}
         </button>
       </nav>
 
       <div className="side-scroll" ref={listHover.ref}>
         {listHover.highlight}
-        <div className="side-h"><span className="eyebrow">Atajos</span></div>
-        {virtualCrates.filter((c) => c.id !== 'hidden' || c.count > 0).map((c) => (
-          <div key={c.id} role="button" tabIndex={0} data-fh className={`tree-row${view === 'crate' && crateId === c.id ? ' on' : ''}`} onClick={() => go('crate', String(c.id))}>
-            <span style={{ width: 12 }} /><span className="ellipsis">{c.name}</span><span className="count">{c.count.toLocaleString('es-AR')}</span>
-          </div>
-        ))}
-
         <div className="side-h">
           <span className="eyebrow">Mis cajas</span>
           <button className="btn ghost sm icon" title="Nueva caja" aria-label="Nueva caja" onClick={newCrate}><IconPlus size={14} /></button>
         </div>
-        {mine.length === 0 && <div className="faint" style={{ padding: '2px 10px 6px 32px', fontSize: 11.5 }}>Creá cajas propias o guardá un filtro como caja inteligente.</div>}
+        {mine.length === 0 && <div className="faint" style={{ padding: '2px 10px 6px 32px', fontSize: 11.5 }}>Todavía no tenés cajas.</div>}
         {mine.map((c) => (
           <div key={c.id} role="button" tabIndex={0} data-fh className={`tree-row${view === 'crate' && crateId === String(c.id) ? ' on' : ''}`} onClick={() => go('crate', String(c.id))}>
             <span style={{ width: 12 }} />
@@ -202,7 +192,7 @@ export function Sidebar() {
 
         <div className="side-h">
           <button className="eyebrow" onClick={() => setShowFolders(!showFolders)} title="Carpetas con música en tu Mac y tus discos">
-            Carpetas {showFolders ? '−' : '+'}
+            Carpetas
           </button>
         </div>
         {showFolders && <FolderTree />}
@@ -229,7 +219,7 @@ export function Sidebar() {
         <div className="side-actions">
           <button className="btn sm" data-tour="settings" onClick={() => setSettings('programs')} title="Programas, tonalidad y agentes de IA"><IconSettings size={14} /> Ajustes</button>
           <button className="btn sm" data-tour="export" onClick={() => setExportOpen(true)} title="Exportar cajas a rekordbox, Traktor, Serato o M3U"><IconExport size={14} /> Exportar</button>
-          <button className="btn sm icon" onClick={() => useApp.getState().setTour(true)} title="Ayuda: ver el recorrido por Batea" aria-label="Ayuda">?</button>
+          <button className="btn sm icon" onClick={() => useApp.getState().setTour(true)} title="Ayuda: ver el recorrido por Batea" aria-label="Ayuda"><IconHelp size={16} /></button>
         </div>
       </div>
     </aside>

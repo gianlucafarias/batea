@@ -1,10 +1,12 @@
+import { Chip, HeadMeta, Pill } from './meta'
+import { IconList } from './icons'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Seg } from '../lib/Seg'
 import { HoverList } from '../lib/fluidHover'
 import { api, type MapPoint } from '../api'
 import { useApp, usePlayer } from '../store'
 import type { Track } from '../types'
-import { cleanTitle, fmtBpm, hash, keyColor, parseKey, plural } from '../util'
+import { cleanTitle, fmtBpm, hash, keyColor, parseKey } from '../util'
 import { artistCrate } from './Artist'
 import { energyColor, KeyBadge } from './bits'
 import { folderCrate } from './FolderTree'
@@ -383,10 +385,10 @@ export function MapView({ scope, setScope, onMode }: Props) {
       <header className="viewhead">
         <div>
           <h1>Mapa</h1>
-          <div className="sub">{data ? plural(pts.length, 'tema', 'temas') : 'Cargando…'} · Los temas que tocás juntos quedan cerca. Tocá uno para ver con qué se conecta.</div>
+          <div className="sub">{data ? <HeadMeta><Chip icon={<IconList size={13} />} n={pts.length.toLocaleString('es-AR')} unit={pts.length === 1 ? 'tema' : 'temas'} /></HeadMeta> : 'Cargando…'}</div>
         </div>
         <div className="spacer" />
-        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Arrastrá para girar · rueda para acercar · click derecho para mover · ⇧ + arrastrar para seleccionar">?</button>
+        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Arrastrá para girar · rueda para acercar · click derecho para mover · ⇧ + arrastrar para seleccionar · doble click en un tema para escucharlo">?</button>
         <select className="input" value={scope} onChange={(e) => { setScope(e.target.value); select(null) }} style={{ maxWidth: 240 }}>
           {scopes.map((c) => <option key={c.id} value={String(c.id)}>{c.name}{c.count ? ` (${c.count})` : ''}</option>)}
         </select>
@@ -408,7 +410,7 @@ export function MapView({ scope, setScope, onMode }: Props) {
           <button className={`btn sm${showEdges ? ' primary' : ''}`} onClick={() => setShowEdges(!showEdges)}>Conexiones</button>
           <select className="input" style={{ height: 26, fontSize: 12, width: 170 }} value={hiTag ?? ''} onChange={(e) => setHiTag(e.target.value ? Number(e.target.value) : null)}>
             <option value="">Resaltar etiqueta…</option>
-            {tags.filter((t) => t.count > 0).map((t) => <option key={t.id} value={t.id}>{t.category} · {t.name} ({t.count})</option>)}
+            {tags.filter((t) => t.count > 0).map((t) => <option key={t.id} value={t.id}>{t.category}: {t.name} ({t.count})</option>)}
           </select>
           <button className={`btn sm${spin ? ' primary' : ''}`} onClick={() => setSpin(!spin)} title="Que gire solo, despacio">Girar</button>
           <button className="btn ghost sm" onClick={fit} title="Ver todo (o doble click en el fondo)">Encuadrar</button>
@@ -431,13 +433,12 @@ export function MapView({ scope, setScope, onMode }: Props) {
           <div className="map3-progress">
             <span>Armando la constelación… {Math.round(progress * 100)}%</span>
             <div className="bar"><i style={{ ['--p' as string]: progress }} /></div>
-            <span className="faint">Solo la primera vez.</span>
           </div>
         )}
 
         <div className="map-legend">
-          <span>Las líneas unen temas que tocaste uno después del otro.</span>
-          {selectedId != null && <span><span style={{ color: '#9be3a9' }}>━</span> tus relaciones · <span style={{ color: '#eacb86' }}>━</span> historial · <span style={{ color: '#ff5a1f' }}>◌</span> sugeridos</span>}
+          <span>Líneas: temas que tocaste seguidos.</span>
+          {selectedId != null && <span className="lg-pills"><Pill icon={<b style={{ color: '#9be3a9' }}>━</b>}>Tus relaciones</Pill><Pill icon={<b style={{ color: '#eacb86' }}>━</b>}>Historial</Pill><Pill icon={<b style={{ color: '#ff5a1f' }}>◌</b>}>Sugeridos</Pill></span>}
         </div>
 
         {hp && hover && (
@@ -448,7 +449,6 @@ export function MapView({ scope, setScope, onMode }: Props) {
               <span className="num">{fmtBpm(hp[1])} BPM</span><KeyBadge k={hp[3]} /><span className="num muted">energía {Math.round(hp[2] ?? 0)}</span>
               {hp[7] > 0 && <span className="num muted">{hp[7]}× tocado</span>}
             </span>
-            <span className="faint" style={{ fontSize: 10.5, marginTop: 2 }}>click: ficha y conexiones · doble click: escuchar</span>
           </div>
         )}
         {box && (

@@ -1,6 +1,6 @@
 """Exportación a rekordbox vía XML (el camino oficial y seguro).
 
-En rekordbox: Preferencias → Avanzado → Base de datos → "rekordbox xml" →
+En rekordbox: Preferences → Bridge → Imported Library →
 elegir ~/Music/Batea/batea.xml. Aparece "rekordbox xml" en la barra lateral y
 de ahí se arrastran las playlists a la colección.
 """

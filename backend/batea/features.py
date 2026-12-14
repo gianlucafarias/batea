@@ -24,20 +24,19 @@ def comparable_energy(raw: float, analyzed: str | None) -> float:
 
 
 def rank_energy(c: sqlite3.Connection) -> None:
-    """energy_auto: 1-10 entero por percentiles de TU librería (reparte parejo, para filtros y sugerencias).
-    energy_fine: 1-10 con decimales en escala lineal entre el 5% más bajo y el 0,5% más alto de la librería.
-    El percentil aplasta la punta: en una librería con cumbia y pop, todo el techno fuerte quedaba entre 9,4 y 10
-    y un set entero se veía como peak. La lineal mide cuánto pega cada tema y deja ver el recorrido del set."""
+    """Escala lineal 1–10 entre los percentiles 5 y 99,5 de la biblioteca.
+
+    energy_fine conserva dos decimales y energy_auto es su redondeo al entero más cercano.
+    """
     rows = c.execute("SELECT id, energy_raw, analyzed FROM tracks WHERE energy_raw IS NOT NULL").fetchall()
     if not rows:
         return
     vals = np.array([comparable_energy(r[1], r[2]) for r in rows])
-    ranks = vals.argsort().argsort() / max(len(vals) - 1, 1)
     lo, hi = np.percentile(vals, [5, 99.5])
-    fine = np.clip(1 + (vals - lo) / max(hi - lo, 1e-6) * 9, 1, 10)
+    fine = np.clip(1 + (vals - lo) / max(hi - lo, 1e-6) * 9, 1, 10).round(2)
     c.executemany(
         "UPDATE tracks SET energy_auto=?, energy_fine=? WHERE id=?",
-        [(int(min(10, 1 + rk * 10)), round(float(f), 2), r[0]) for rk, f, r in zip(ranks, fine, rows)],
+        [(int(score + 0.5), float(score), row[0]) for score, row in zip(fine, rows)],
     )
 
 

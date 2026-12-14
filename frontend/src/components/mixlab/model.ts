@@ -1,3 +1,4 @@
+import type { Wave2 } from '../../lib/wave2'
 import type { Grid, TrackDetail, Waveform } from '../../types'
 
 export type Side = 'A' | 'B'
@@ -7,7 +8,7 @@ export interface Deck {
   t: TrackDetail
   g: Grid
   w: Waveform | null
-  colors: string[]
+  w2: Wave2 | null
   db: number[]
   bar: number
   dur: number
@@ -62,17 +63,17 @@ export function keyMatch(from: string | null | undefined, to: string | null | un
 }
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-export function makeDeck(t: TrackDetail, g: Grid, w: Waveform | null): Deck {
+/** Factor WSOLA. La tolerancia solo absorbe el redondeo cerca de 1. */
+export function stretchFactor(speed: number, pitch: number): number {
+  const factor = speed / pitch
+  return Math.abs(factor - 1) < 1e-6 ? 1 : factor
+}
+
+export function makeDeck(t: TrackDetail, g: Grid, w: Waveform | null, w2: Wave2 | null = null): Deck {
   const dur = g.duration ?? t.duration ?? w?.duration ?? 0
   const bar = g.bpm ? 240 / g.bpm : 2
   const db = g.downbeats.length ? g.downbeats : Array.from({ length: Math.max(1, Math.floor(dur / bar)) }, (_, i) => i * bar)
-  const colors = w?.h.map((_, i) => {
-    const lo = w.low[i], mi = w.mid[i] * 1.35, hi = w.high[i] * 1.9
-    const sum = lo + mi + hi
-    if (!sum) return '#70665b'
-    return `rgb(${Math.round((255 * lo + 233 * mi + 125 * hi) / sum)}, ${Math.round((90 * lo + 223 * mi + 211 * hi) / sum)}, ${Math.round((31 * lo + 198 * mi + 252 * hi) / sum)})`
-  }) ?? []
-  return { t, g, w, colors, db, bar, dur }
+  return { t, g, w, w2, db, bar, dur }
 }
 
 export function defaultEntry(A: Deck): number {

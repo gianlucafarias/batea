@@ -5,6 +5,7 @@ import threading
 import time
 import traceback
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
@@ -31,13 +32,29 @@ class Job:
 
 _jobs: dict[str, Job] = {}
 _lock = threading.Lock()
+_heavy_lock = threading.Lock()
 
 
-def start(kind: str, label: str, fn: Callable[[Job], dict | None]) -> Job:
+@contextmanager
+def heavy_work(job: Job):
+    """Reserva el único turno de decodificación hasta que se cierre el pool."""
+    while not job.cancelled:
+        if _heavy_lock.acquire(timeout=0.1):
+            try:
+                yield not job.cancelled
+            finally:
+                _heavy_lock.release()
+            return
+        job.update(message="Esperando el turno de audio…")
+    yield False
+
+
+def start(kind: str, label: str, fn: Callable[[Job], dict | None], *, reuse_running: bool = True) -> Job:
     with _lock:
-        for j in _jobs.values():
-            if j.kind == kind and j.status == "running":
-                return j
+        if reuse_running:
+            for j in _jobs.values():
+                if j.kind == kind and j.status == "running":
+                    return j
         job = Job(id=uuid.uuid4().hex[:10], kind=kind, label=label)
         _jobs[job.id] = job
 
@@ -55,6 +72,11 @@ def start(kind: str, label: str, fn: Callable[[Job], dict | None]) -> Job:
 
     threading.Thread(target=run, daemon=True, name=f"job-{kind}").start()
     return job
+
+
+def running(kind: str) -> Job | None:
+    with _lock:
+        return next((j for j in _jobs.values() if j.kind == kind and j.status == "running"), None)
 
 
 def cancel(job_id: str) -> bool:

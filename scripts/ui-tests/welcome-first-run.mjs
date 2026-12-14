@@ -77,16 +77,22 @@ ok('importó solo esa carpeta y ofrece «Entrar a Batea»', (await j(A + 'api/st
 ok('la búsqueda automática quedó apagada (eligió solo una carpeta)', (await j(A + 'api/status')).autodiscover === false)
 for (const b of await p.$$('.wl-cta')) { if ((await b.evaluate((e) => e.textContent)).includes('Entrar a Batea')) { await b.click(); break } }
 await p.waitForSelector('.sidebar', { timeout: 10000 }); await sleep(1000)
-ok('entra a Bateas con el tema cargado', /1 discos/.test(await p.$eval('.viewhead .sub', (e) => e.textContent).catch(() => '')))
+ok('entra a Bateas con el tema cargado', /1 tema\b/.test(await p.$eval('.viewhead .sub', (e) => e.textContent).catch(() => '')))
 ok('el motor recordó que ya se vio', (await j(A + 'api/status')).welcome_done === true)
 
-console.log('B) interruptor de búsqueda automática en «Analizar e importar»')
-await clickText(p, '.nav button', 'Analizar e importar'); await p.waitForSelector('.fm-auto input', { timeout: 8000 })
-ok('arranca apagado', (await p.$eval('.fm-auto input', (e) => e.checked)) === false)
-await p.click('.fm-auto input'); await sleep(800)
+console.log('B) interruptor de búsqueda automática (Analizar e importar → Programas y búsqueda automática)')
+const AUTO = 'button[aria-label="Búsqueda automática"]'
+// el tour de la primera entrada tapa la barra lateral
+await p.evaluate(() => localStorage.setItem('batea.tour.v1', '1')); await p.reload({ waitUntil: 'domcontentloaded' }); await p.waitForSelector('.sidebar', { timeout: 10000 }); await sleep(1200)
+await clickText(p, '.nav button', 'Analizar e importar'); await sleep(800)
+await clickText(p, '.viewhead button', 'Programas y búsqueda automática'); await p.waitForSelector(AUTO, { timeout: 8000 })
+ok('arranca apagado', (await p.$eval(AUTO, (e) => e.getAttribute('aria-checked'))) === 'false')
+await p.click(AUTO); await sleep(800)
 ok('al encenderlo el motor lo guarda', (await j(A + 'api/status')).autodiscover === true)
-await p.click('.fm-auto input'); await sleep(800)
+await p.click(AUTO); await sleep(800)
 ok('al apagarlo también', (await j(A + 'api/status')).autodiscover === false)
+await p.keyboard.press('Escape'); await sleep(500)
+ok('Escape cierra Ajustes', !(await p.$('.modal.settings')))
 
 console.log('C) repetir la presentación y reabrir')
 await p.evaluate(() => window.__batea.useApp.getState().setSettings('about')); await p.waitForSelector('.settings-about', { timeout: 5000 })

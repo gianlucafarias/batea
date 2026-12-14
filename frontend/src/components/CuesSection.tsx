@@ -43,14 +43,13 @@ export function CuesSection() {
       </div>
       {!xml && (
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-          Sirve para llevar tus temas de rekordbox en el XML sin perder sus cues ni su grilla. En rekordbox: <b>File → Export Collection in xml format</b>,
-          y elegí ese archivo acá. Batea solo lo lee: no lo cambia ni toca rekordbox.
+          En rekordbox: <b>File → Export Collection in xml format</b>, y elegí ese archivo. Batea solo lo lee.
         </div>
       )}
       {result && result.mapping.compared > 0 && (
         <div style={{ fontSize: 12.5, lineHeight: 1.5, color: result.mapping.ok ? 'var(--ok)' : 'var(--accent)' }}>
           {result.mapping.ok
-            ? `Comprobé ${fmt(result.mapping.compared)} cues contra tu base de rekordbox: coinciden, pad por pad.`
+            ? `${fmt(result.mapping.compared)} cues comprobadas contra rekordbox: coinciden.`
             : `Hay diferencias en cómo tu rekordbox numera los pads (${unexpected.join(', ')}). Se usan las cues del XML tal cual.`}
         </div>
       )}

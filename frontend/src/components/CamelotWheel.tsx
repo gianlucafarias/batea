@@ -1,3 +1,5 @@
+import { Chip, HeadMeta, Pill } from './meta'
+import { IconList } from './icons'
 import { artistCrate } from './Artist'
 import { Seg } from '../lib/Seg'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -202,10 +204,10 @@ export function CamelotWheel({ scope, setScope, onMode }: Props) {
       <header className="viewhead">
         <div>
           <h1>Mapa</h1>
-          <div className="sub">{data ? plural(pts.length, 'tema', 'temas') : 'Cargando…'} · Cada tono en su lugar: los vecinos de la rueda mezclan sin chocar.</div>
+          <div className="sub">{data ? <HeadMeta><Chip icon={<IconList size={13} />} n={pts.length.toLocaleString('es-AR')} unit={pts.length === 1 ? 'tema' : 'temas'} /></HeadMeta> : 'Cargando…'}</div>
         </div>
         <div className="spacer" />
-        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Click en un punto para ver la ficha · ⇧ + arrastrar para seleccionar">?</button>
+        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Click para ver la ficha · ⇧ + arrastrar para seleccionar">?</button>
         <select className="input" value={scope} onChange={(e) => setScope(e.target.value)} style={{ maxWidth: 240 }}>
           {scopes.map((c) => <option key={c.id} value={String(c.id)}>{c.name} ({c.count})</option>)}
         </select>
@@ -252,13 +254,13 @@ export function CamelotWheel({ scope, setScope, onMode }: Props) {
           <button className={`btn sm${showEdges ? ' primary' : ''}`} onClick={() => setShowEdges(!showEdges)}>Conexiones</button>
           <select className="input" style={{ height: 26, fontSize: 12, width: 170 }} value={hiTag ?? ''} onChange={(e) => setHiTag(e.target.value ? Number(e.target.value) : null)}>
             <option value="">Resaltar etiqueta…</option>
-            {tags.filter((t) => t.count > 0).map((t) => <option key={t.id} value={t.id}>{t.category} · {t.name} ({t.count})</option>)}
+            {tags.filter((t) => t.count > 0).map((t) => <option key={t.id} value={t.id}>{t.category}: {t.name} ({t.count})</option>)}
           </select>
         </div>
         <div className="map-legend">
-          {colorBy === 'key' && <span>Menores (A) adentro, mayores (B) afuera. Más energía, más cerca del borde.</span>}
-          {noEnergyCount > 0 && <span>{plural(noEnergyCount, 'tema hueco', 'temas huecos')}: sin energía todavía, van en el medio de su anillo. Analizalos para ubicarlos bien.</span>}
-          {selectedId != null && <span><span style={{ color: '#9be3a9' }}>━</span> tus relaciones · <span style={{ color: '#eacb86' }}>━</span> historial · <span style={{ color: '#ff5a1f' }}>◌</span> sugeridos</span>}
+          {colorBy === 'key' && <span>A adentro, B afuera. Más energía, más al borde.</span>}
+          {noEnergyCount > 0 && <span>{plural(noEnergyCount, 'tema', 'temas')} sin energía, en el medio del anillo.</span>}
+          {selectedId != null && <span className="lg-pills"><Pill icon={<b style={{ color: '#9be3a9' }}>━</b>}>Tus relaciones</Pill><Pill icon={<b style={{ color: '#eacb86' }}>━</b>}>Historial</Pill><Pill icon={<b style={{ color: '#ff5a1f' }}>◌</b>}>Sugeridos</Pill></span>}
         </div>
         {hover && (
           <div className="map-tip" style={{ left: Math.min(hover.x + 14, size.w - 290), top: hover.y + 14 }}>

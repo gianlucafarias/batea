@@ -1,0 +1,38 @@
+.audio-export {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  margin: 0;
+  width: min(560px, calc(100vw - 32px));
+  height: auto;
+  align-content: start;
+  color: var(--text);
+}
+.audio-export:not([open]) { display: none; }
+.audio-export::backdrop { background: rgba(5, 4, 3, 0.66); }
+.audio-export p { margin: 0; }
+.audio-export header p { margin-top: 6px; }
+.audio-export form, .audio-export-file, .audio-export-progress { display: grid; gap: 12px; }
+.audio-export-field { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--text-2); }
+.audio-export-field input, .audio-export-field select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 8px;
+}
+.audio-export-input, .audio-export-folder { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.audio-export-input { align-items: center; }
+.audio-export-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(102px, 1fr)); gap: 8px; }
+.audio-export-summary, .audio-export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.audio-export-summary { justify-content: space-between; }
+.audio-export-actions { justify-content: flex-end; }
+.audio-export-notice { padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--bg-2); }
+.audio-export-notice ul { margin: 4px 0 0; padding-left: 16px; }
+.audio-export-notice > div + div { margin-top: 8px; }
+.audio-export-progress progress { width: 100%; accent-color: var(--accent); }
+.audio-export-path { overflow-wrap: anywhere; }

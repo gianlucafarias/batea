@@ -5,9 +5,12 @@ import '@fontsource-variable/jetbrains-mono'
 import '@fontsource/permanent-marker'
 import './styles.css'
 import App from './App'
+import { ViewBoundary } from './components/ViewBoundary'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ViewBoundary>
+      <App />
+    </ViewBoundary>
   </StrictMode>,
 )

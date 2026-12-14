@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config
+from . import config, plataforma
 from .live_base import LiveReading, PlayRef
 from .sources import serato_tlv as tlv
 from .sources.serato import (
@@ -37,8 +37,8 @@ def _live_dir() -> Path:
 
 def running() -> bool:
     try:
-        r = subprocess.run(["pgrep", "-f", r"[S]erato DJ (Pro|Lite)($|[.]app/Contents/MacOS/)"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        r = plataforma.procesos("-f", r"[S]erato DJ (Pro|Lite)($|[.]app/Contents/MacOS/)", ejecutable="pgrep", programa="serato",
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
         return r.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

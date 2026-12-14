@@ -1,12 +1,19 @@
+import type { SavedMix } from './components/mixlab/automation'
 import { create } from 'zustand'
 import { bp } from './lib/bufferPlayer'
 import { api, audioUrl, isNotFound, type LibrarySource, type Status, type UpdateInfo } from './api'
 import { crateSource, isActiveJob } from './sources'
-import type { Crate, Filters, FolderNode, Job, Tag, Track, UniverseList } from './types'
+import type { AnalysisQueue, Crate, Filters, FolderNode, Job, Tag, Track, UniverseList } from './types'
+import { qualityEstimate } from './util'
 
 export type SettingsTab = 'programs' | 'prefs' | 'agents' | 'about'
 
 export type View = 'home' | 'crate' | 'map' | 'inbox' | 'tagger' | 'sessions'
+
+export type AnalysisChoice = { music: boolean; quality: boolean }
+type AnalysisContext = { musicDisabledReason?: string }
+type AnalysisRequest = AnalysisContext & { musicCount: number; qualityCount: number }
+type AnalysisPrompt = AnalysisRequest & { resolve: (choice: AnalysisChoice | null) => void }
 
 interface Toast { id: number; text: string; tone?: 'ok' | 'error'; leaving?: boolean; action?: { label: string; run: () => void } }
 
@@ -49,9 +56,12 @@ interface State {
   universes: UniverseList | null
   universeEditor: { id: number | null } | null     // null = cerrado; id null = universo nuevo
   tagger: { tracks: Track[]; title: string; back: { view: View; crateId: string | null } } | null
-  mix: { a: number; b: number } | null
+  mix: { a: number; b: number; initial?: SavedMix; override?: boolean } | null
+  /** batea (id) con la vista «Crear set» abierta */
+  setView: number | null
   mixPicker: number | null                       // tema A para el que se está eligiendo con cuál probar la mezcla
-  analysisQueue: { now: number | null; ids: number[] }
+  analysisQueue: AnalysisQueue
+  analysisJobId: string | null
   editTrackId: number | null
   setEditTrack: (id: number | null) => void
   filterPreset: { crateId: string; filters: Filters; seq: number } | null
@@ -60,12 +70,19 @@ interface State {
   backStack: { view: View; crateId: string | null; filters: Filters }[]
   viewFilters: Filters
   goBack: () => void
-  analyzeTracks: (ids: number[]) => Promise<void>
+  analyzePrompt: AnalysisPrompt | null
+  askAnalyze: (request: AnalysisRequest) => Promise<AnalysisChoice | null>
+  analyzeTracks: (musicIds: number[], qualityIds?: number[], context?: AnalysisContext) => Promise<void>
+  /** escucha los temas para la puntuación de calidad (misma fila que el análisis) */
+  listenQuality: (ids: number[], again?: boolean, emptyMessage?: string) => Promise<void>
   setUniverseEditor: (v: { id: number | null } | null) => void
   activateUniverse: (id: number | null) => Promise<void>
   openTagger: (tracks: Track[], title: string) => void
   closeTagger: () => void
-  openMix: (a: number, b: number) => void
+  /** `override`: arranca de `initial` aunque el par tenga una mezcla guardada (ediciones del set sin fijar). */
+  openMix: (a: number, b: number, initial?: SavedMix, override?: boolean) => void
+  openSet: (crateId: number) => void
+  closeSet: () => void
   closeMix: () => void
   openMixPicker: (a: number) => void
   closeMixPicker: () => void
@@ -93,19 +110,29 @@ async function fetchSources() {
   }
 }
 
-/** Sigue la fila de análisis: cada tema que termina se actualiza en la lista y en el detalle sin recargar todo. */
-async function syncQueue(running: boolean) {
-  const { analysisQueue: prev } = useApp.getState()
-  const next = running ? await api.analyzeQueue().catch(() => prev) : { now: null, ids: [] }
-  const still = new Set([next.now, ...next.ids])
-  const finished = [prev.now, ...prev.ids].filter((id): id is number => id != null && !still.has(id))
-  useApp.setState({ analysisQueue: next })
-  for (const id of finished) {
+export const hasMusicWork = ({ analysisQueue }: State) =>
+  analysisQueue.now_kind === 'music' || analysisQueue.ids.length > 0
+
+const emptyQueue: AnalysisQueue = { now: null, now_kind: null, ids: [], quality_ids: [] }
+
+/** Actualiza solo los temas que la fila confirma como terminados. */
+async function syncQueue(jobId: string, after: number): Promise<number> {
+  const next = await api.analyzeQueue(jobId, after).catch(() => null)
+  if (!next || next.job_id !== jobId) return after
+  const { now, now_kind, ids, quality_ids, completed, completed_count } = next
+  useApp.setState({ analysisJobId: jobId, analysisQueue: { now, now_kind, ids, quality_ids } })
+  for (const { id, kind } of completed) {
     const t = await api.track(id).catch(() => null)
     if (!t) continue
-    const { title, artist, bpm, key, key_est, energy, energy_auto, intro_bars, outro_bars, breaks, duration, has_art, unanalyzed } = t
-    useApp.getState().patchTrack({ id, title, artist, bpm, key, key_est, energy, energy_auto, intro_bars, outro_bars, breaks, duration, has_art, unanalyzed })
+    const patch = useApp.getState().patchTrack
+    if (kind === 'quality') {
+      patch({ id, quality: t.quality, quality_full: t.quality_full, quality_pending: t.quality_pending })
+    } else {
+      const { title, artist, bpm, key, key_est, energy, energy_auto, energy_fine, intro_bars, outro_bars, breaks, duration, has_art, unanalyzed } = t
+      patch({ id, title, artist, bpm, key, key_est, energy, energy_auto, energy_fine, intro_bars, outro_bars, breaks, duration, has_art, unanalyzed })
+    }
   }
+  return completed_count
 }
 
 export const useApp = create<State>((set, get) => ({
@@ -143,8 +170,10 @@ export const useApp = create<State>((set, get) => ({
   universeEditor: null,
   tagger: null,
   mix: null,
+  setView: null,
   mixPicker: null,
-  analysisQueue: { now: null, ids: [] },
+  analysisQueue: emptyQueue,
+  analysisJobId: null,
   editTrackId: null,
   setEditTrack: (editTrackId) => set({ editTrackId }),
   filterPreset: null,
@@ -163,11 +192,47 @@ export const useApp = create<State>((set, get) => ({
       filterPreset: prev.view === 'crate' && prev.crateId ? { crateId: prev.crateId, filters: prev.filters, seq: (s.filterPreset?.seq ?? 0) + 1 } : null,
     }
   }),
-  analyzeTracks: async (ids) => {
+  analyzePrompt: null,
+  askAnalyze: (request) => new Promise((resolve) => {
+    if (!request.musicCount && !request.qualityCount) {
+      get().toast('Ya está todo analizado')
+      resolve(null)
+      return
+    }
+    if (get().analyzePrompt) { resolve(null); return }
+    set({ analyzePrompt: { ...request, resolve: (choice) => { set({ analyzePrompt: null }); resolve(choice) } } })
+  }),
+  analyzeTracks: async (musicIds, qualityIds = musicIds, context) => {
+    const music = [...new Set(musicIds)]
+    const quality = [...new Set(qualityIds)]
     try {
-      const job = await api.analyzeTracks(ids)
-      set({ analysisQueue: await api.analyzeQueue() })
-      get().trackJob(job)
+      const qualityCount = quality.length ? (await api.qualityPending(quality)).count : 0
+      const choice = await get().askAnalyze({ musicCount: music.length, qualityCount, ...context })
+      if (!choice) return
+      if (choice.music) {
+        get().trackJob(await api.analyzeTracks(music, choice.quality ? quality : []))
+      } else {
+        // El diálogo ya confirmó la tanda, incluso si supera el límite de la escucha directa.
+        const result = await api.qualityListen(quality, false, true)
+        if ('count' in result) get().toast('No hay temas disponibles para analizar')
+        else get().trackJob(result)
+      }
+    } catch (e) { get().toast((e as Error).message, 'error') }
+  },
+  listenQuality: async (ids, again = false, emptyMessage = 'No hay temas disponibles para analizar') => {
+    try {
+      let result = await api.qualityListen(ids, again)
+      if ('count' in result && result.count > 0) {
+        const count = result.count
+        if (!window.confirm(`Vas a analizar ${count.toLocaleString('es-AR')} temas, ${qualityEstimate(count)}. ¿Seguir?`)) return
+        result = await api.qualityListen(ids, again, true)
+      }
+      if ('count' in result) {
+        get().bump()
+        get().toast(emptyMessage)
+      } else {
+        get().trackJob(result)
+      }
     } catch (e) { get().toast((e as Error).message, 'error') }
   },
   setUniverseEditor: (universeEditor) => set({ universeEditor }),
@@ -189,7 +254,9 @@ export const useApp = create<State>((set, get) => ({
     void get().loadMeta()
     get().bump()
   },
-  openMix: (a, b) => { try { localStorage.setItem('batea.mixlab.seen', '1') } catch { /* sin almacenamiento */ } usePlayer.getState().stop(); set({ mix: { a, b }, mixPicker: null }) },
+  openMix: (a, b, initial, override) => { try { localStorage.setItem('batea.mixlab.seen', '1') } catch { /* sin almacenamiento */ } usePlayer.getState().stop(); set({ mix: { a, b, initial, override }, mixPicker: null }) },
+  openSet: (crateId) => { usePlayer.getState().stop(); set({ setView: crateId, mixPicker: null }) },
+  closeSet: () => set({ setView: null }),
   closeMix: () => set({ mix: null }),
   openMixPicker: (a) => set({ mixPicker: a }),
   closeMixPicker: () => set({ mixPicker: null }),
@@ -245,18 +312,21 @@ export const useApp = create<State>((set, get) => ({
     if (tracked.has(job.id)) return
     tracked.add(job.id)
     set((s) => ({ jobs: [job, ...s.jobs.filter((j) => j.id !== job.id)] }))
+    let completed = 0
     const poll = async () => {
       const all = await api.jobs().catch(() => null)
       if (!all) { setTimeout(poll, 700); return }
       const j = all.find((x) => x.id === job.id)
       set({ jobs: all })
-      if (job.kind === 'analyze') await syncQueue(j?.status === 'running')
       if (j && isActiveJob(j)) {
+        if (j.kind === 'analyze') completed = await syncQueue(j.id, completed)
         setTimeout(poll, 700)
       } else if (j) {
-        const quiet = j.kind === 'discover' && !Number(j.result?.nuevos) && !Number(j.result?.movidos)   // búsqueda sin novedades: no molestar
-        if (j.status === 'done') { if (!quiet) get().toast(typeof j.result?.mensaje === 'string' ? j.result.mensaje : `${j.label}: listo`) }
-        else get().toast(`${j.label}: ${j.message}`, 'error')
+        if (get().analysisJobId === j.id) set({ analysisQueue: emptyQueue, analysisJobId: null })
+        const quiet = (j.kind === 'discover' || j.kind === 'folder') && !Number(j.result?.nuevos) && !Number(j.result?.movidos)   // búsqueda sin novedades: no molestar
+        if (j.status === 'done') {
+          if (!quiet) get().toast(typeof j.result?.mensaje === 'string' ? j.result.mensaje : `${j.label}: listo`)
+        } else get().toast(`${j.label}: ${j.message}`, 'error')
         await get().loadMeta().catch(() => undefined)
         get().bump()
       }
@@ -264,6 +334,14 @@ export const useApp = create<State>((set, get) => ({
     setTimeout(poll, 500)
   },
 }))
+
+export const useAudioExport = create<{ running: boolean }>(() => ({ running: false }))
+
+export function playbackBlocked(): boolean {
+  if (!useAudioExport.getState().running) return false
+  useApp.getState().toast('Esperá a que termine la exportación para reproducir.')
+  return true
+}
 
 // ------------------------------------------------------------------ reproductor
 interface PlayerState {
@@ -347,6 +425,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     engine: 'html',
     preparing: false,
     play: (t, opts) => {
+      if (playbackBlocked()) return
       bp.unlock()
       if (!t.online) {
         useApp.getState().toast('El archivo no está disponible: ¿está conectado el disco?', 'error')
@@ -364,6 +443,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (isRisky(t)) prepTimer = window.setTimeout(() => { if (get().track?.id === t.id && html()) void bp.load(t.id) }, 1500)
     },
     playFrom: (t, seconds) => {
+      if (playbackBlocked()) return
       bp.unlock()
       if (!t.online) return
       resetEngine()
@@ -374,12 +454,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (isRisky(t)) {                                    // MP3: se arranca desde el buffer, en el punto exacto
         set({ engine: 'buffer', preparing: true, playing: false })
         void bp.load(t.id).then((ok) => {
-          if (get().track?.id !== t.id || !get().preparing) return
+          if (get().track?.id !== t.id || !get().preparing || useAudioExport.getState().running) return
           if (ok) { set({ preparing: false, duration: bp.duration() }); bp.start(pending ?? seconds, get().volume); set({ playing: true, time: pending ?? seconds }); startTicker(); pending = null }
           else {                                           // no se pudo decodificar: se reproduce como siempre
             set({ engine: 'html', preparing: false })
             audio.src = audioUrl(t.id)
-            const start = () => { audio.removeEventListener('loadedmetadata', start); try { audio.currentTime = Math.max(0, seconds) } catch { /* sin seek */ } void audio.play().catch(() => set({ error: 'No se pudo reproducir este archivo' })) }
+            const start = () => { audio.removeEventListener('loadedmetadata', start); if (useAudioExport.getState().running) return; try { audio.currentTime = Math.max(0, seconds) } catch { /* sin seek */ } void audio.play().catch(() => set({ error: 'No se pudo reproducir este archivo' })) }
             audio.addEventListener('loadedmetadata', start); audio.load()
           }
         })
@@ -388,6 +468,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       audio.src = audioUrl(t.id)
       const start = () => {
         audio.removeEventListener('loadedmetadata', start)
+        if (useAudioExport.getState().running) return
         try { audio.currentTime = Math.max(0, seconds) } catch { /* sin seek */ }
         void audio.play().catch(() => set({ error: 'No se pudo reproducir este archivo' }))
       }
@@ -395,10 +476,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
       audio.load()
     },
     stop: () => {
+      if (useAudioExport.getState().running && get().preparing) { pending = null; set({ preparing: false }) }
       if (get().engine === 'buffer') { if (bp.isPlaying()) { const p = bp.pause(); stopTicker(); set({ playing: false, time: p }) } return }
       if (audio && !audio.paused) audio.pause()
     },
     toggle: () => {
+      if (playbackBlocked()) return
       if (!get().track || get().preparing) return
       bp.unlock()
       if (get().engine === 'buffer') {
@@ -406,9 +489,11 @@ export const usePlayer = create<PlayerState>((set, get) => {
         else { bp.start(bp.position(), get().volume); set({ playing: true }); startTicker() }
         return
       }
-      audio.paused ? audio.play() : audio.pause()
+      if (audio.paused) void audio.play()
+      else audio.pause()
     },
     seek: (s) => {
+      if (playbackBlocked()) return
       const tr = get().track
       if (!tr) return
       bp.unlock()

@@ -1,3 +1,4 @@
+import { Chip, HeadMeta, Pill, Stat } from './meta'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { crateSource, sourceLabel } from '../sources'
@@ -6,7 +7,7 @@ import type { Crate } from '../types'
 import { hash } from '../util'
 import { Sleeve } from './bits'
 import { Item, openContextMenu, Sep } from './ContextMenu'
-import { IconChevron, IconPlus, IconSync } from './icons'
+import { IconChevron, IconExport, IconFolder, IconFolderPlus, IconList, IconPlus, IconSpark, IconSync } from './icons'
 
 type Previews = Awaited<ReturnType<typeof api.previews>>
 
@@ -35,7 +36,7 @@ function CrateCard({ crate, preview, dragging, sortable, onPointerDown, onContex
   const recs = (preview ?? []).slice(0, 5)
   const tilt = (hash(String(crate.id).length * 7919 + Number(String(crate.id).replace(/\D/g, '') || 3)) - 0.5) * 4
   const exp = crate.export_state ? EXPORT_LABEL[crate.export_state] : null
-  const label = { smart: 'inteligente', user: 'mía', virtual: '', playlist: program, smart_rb: program, session: [program, crate.date ?? 'sesión'].filter(Boolean).join(' · '), folder: '', session_folder: '', dir: 'carpeta', artist: 'artista' }[crate.kind]
+  const label = { smart: 'inteligente', user: 'mía', virtual: '', playlist: program, smart_rb: program, session: crate.date ?? program ?? 'sesión', folder: '', session_folder: '', dir: 'carpeta', artist: 'artista' }[crate.kind]
   return (
     <button className={`crate kind-${crate.kind}${sortable ? ' sortable' : ''}${dragging ? ' dragging' : ''}${crate.hidden ? ' is-hidden' : ''}${crate.export_state === 'never' || crate.export_state === 'stale' ? ' pending-export' : ''}`}
       data-crate={sortable ? String(crate.id) : undefined}
@@ -54,7 +55,7 @@ function CrateCard({ crate, preview, dragging, sortable, onPointerDown, onContex
                 transform: `rotate(${(h - 0.5) * 2.4}deg)`, ['--lift' as string]: `${-3 - (recs.length - i) * 1.5}px`,
               }}
             >
-              <Sleeve id={r[0]} title={r[1]} artist={r[2]} trackKey={r[3]} bpm={r[4]} hasArt={r[5]} size="m" px={170} />
+              <Sleeve id={r[0]} title={r[1]} artist={r[2]} trackKey={r[3]} bpm={r[4]} hasArt={r[5]} size="m" px={170} stamp={false} />
             </div>
           )
         })}
@@ -63,8 +64,8 @@ function CrateCard({ crate, preview, dragging, sortable, onPointerDown, onContex
         {exp && crate.export_state !== 'done' && <i className="exp-dot" title={exp.title} />}
         <span className="tape" style={{ ['--tilt' as string]: `${tilt}deg` }}>{crate.name}</span>
         <div className="meta">
-          <span>{crate.count.toLocaleString('es-AR')} discos</span>
-          {exp ? <span className={`exp ${crate.export_state}`} title={exp.title}>{exp.text}</span> : <span>{label}</span>}
+          <Stat n={crate.count.toLocaleString('es-AR')} unit={crate.count === 1 ? 'tema' : 'temas'} />
+          {exp ? <Pill sm tone={crate.export_state === 'done' ? 'ok' : 'warn'} title={exp.title}>{exp.text[0].toUpperCase() + exp.text.slice(1)}</Pill> : label ? <Pill sm>{label}</Pill> : null}
         </div>
       </div>
     </button>
@@ -171,12 +172,11 @@ function Shelf({ id, title, count, collapsed, onToggle, onHeaderMenu, onAdd, hin
   return (
     <section className={`shelf${collapsed ? ' collapsed' : ''}`} onContextMenu={(e) => { if (e.target === e.currentTarget) onHeaderMenu(e) }}>
       <div className="shelf-h" onContextMenu={onHeaderMenu}>
-        <button className="shelf-toggle" aria-expanded={!collapsed} onClick={onToggle} title={collapsed ? 'Desplegar' : 'Encoger'}>
+        <button className="shelf-toggle" aria-expanded={!collapsed} onClick={onToggle} title={`${collapsed ? 'Desplegar' : 'Encoger'}${hint ? `: ${hint}` : ''}`}>
           <IconChevron size={13} className={`caret${collapsed ? '' : ' open'}`} />
           <h2>{title}</h2>
-          {count != null && <span className="faint num">{count}</span>}
+          {count != null && <span className="cnt">{count}</span>}
         </button>
-        {hint && <span className="faint">{hint}</span>}
         <div className="spacer" style={{ flex: 1 }} />
         {onAdd && <button className="btn ghost sm icon shelf-add" title="Crear acá" aria-label={`Crear en ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onAdd({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }) }}><IconPlus size={14} /></button>}
       </div>
@@ -268,7 +268,7 @@ export function Home() {
     if (!name) return
     await api.createFolder(name)
     await loadMeta()
-    toast(`Carpeta “${name}” creada. Creá cajas adentro con el +, o movelas con clic derecho.`)
+    toast(`Carpeta “${name}” creada`)
     return name
   }
   const guard = (fn: () => Promise<unknown>) => async () => { try { await fn() } catch (e) { toast((e as Error).message, 'error') } }
@@ -333,7 +333,7 @@ export function Home() {
               <Sep />
               <Item onClick={run(() => hide(c, !c.hidden))} hint="No se borra nada: solo deja de verse en Batea">{c.hidden ? 'Volver a mostrar' : 'Ocultar de Batea'}</Item>
               {own && <Item danger onClick={run(async () => {
-                if (!window.confirm(`¿Borrar la caja “${c.name}”?\n\nLos temas no se borran, solo la caja.`)) return
+                if (!window.confirm(`¿Borrar la caja “${c.name}”? Los temas no se borran.`)) return
                 await api.deleteCrate(c.id); await loadMeta(); toast(`Caja “${c.name}” borrada`)
               })}>Borrar caja…</Item>}
             </>
@@ -395,13 +395,13 @@ export function Home() {
       <div className="home">
         <div className="empty" style={{ marginTop: 80 }}>
           <h3>Batea está vacía</h3>
-          <p>{status.sources ? 'Traé tu librería de rekordbox, Traktor o Serato, o elegí una carpeta con música.' : status.rekordbox_found
-            ? 'Traé tu librería de rekordbox o una carpeta con música.'
-            : 'No encontré rekordbox. Traé una carpeta con música o arrastrala a la ventana.'}</p>
+          <p>{status.sources ? 'Traé tu librería o una carpeta con música.' : status.rekordbox_found
+            ? 'Traé tu librería o una carpeta con música.'
+            : 'No encontré rekordbox. Traé una carpeta con música.'}</p>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             {status.sources ? <button className="btn primary" onClick={() => setSourcesOpen(true)}>Ver programas</button>
               : status.rekordbox_found && <button className="btn primary" onClick={async () => trackJob(await api.sync())}><IconSync size={14} /> Importar rekordbox</button>}
-            <button className="btn" onClick={() => go('inbox')}>Analizar carpeta</button>
+            <button className="btn" onClick={() => go('inbox')}><IconFolder size={15} /> Analizar carpeta</button>
           </div>
         </div>
       </div>
@@ -414,17 +414,17 @@ export function Home() {
       <header className="viewhead">
         <div>
           <h1>Bateas</h1>
-          <div className="sub">{status?.tracks.toLocaleString('es-AR')} temas{status?.universe ? ` en ${status.universe.name}` : ''} · Tus playlists y carpetas como cajas de discos. Abrí una para revolverla.</div>
+          <div className="sub"><HeadMeta><Chip icon={<IconList size={13} />} n={status?.tracks.toLocaleString('es-AR')} unit={status?.tracks === 1 ? 'tema' : 'temas'} />{status?.universe && <Chip icon={<IconSpark size={13} />} n={status.universe.name} title="Universo activo" />}</HeadMeta></div>
         </div>
         <div className="spacer" />
         {pendingExport.length > 0 && (
           <button className="btn" onClick={() => setExportOpen(true, pendingExport.map((c) => String(c.id)))}
             title="Cajas tuyas que todavía no están en rekordbox, o que cambiaron después de exportarlas">
-            Exportar {pendingExport.length} {pendingExport.length === 1 ? 'pendiente' : 'pendientes'}
+            <IconExport size={15} /> Exportar {pendingExport.length} {pendingExport.length === 1 ? 'pendiente' : 'pendientes'}
           </button>
         )}
-        <button className="btn" onClick={() => void guard(newFolder)()}><IconPlus size={14} /> Carpeta nueva</button>
-        <button className="btn" onClick={() => void guard(() => newCrate())()}><IconPlus size={14} /> Caja nueva</button>
+        <button className="btn" onClick={() => void guard(newFolder)()}><IconFolderPlus size={15} /> Carpeta nueva</button>
+        <button className="btn" onClick={() => void guard(() => newCrate())()}><IconPlus size={15} /> Caja nueva</button>
       </header>
       <div className="home">
         <Shelf id="mostrador" title="Mostrador" hint="atajos y tus cajas" collapsed={collapsed.has('mostrador')} onToggle={() => toggle('mostrador')}
@@ -444,7 +444,7 @@ export function Home() {
         )}
         {hiddenCount > 0 && (
           <button className="btn ghost sm hidden-toggle" onClick={() => setShowHidden(!showHidden)}>
-            {showHidden ? 'Dejar de mostrar las ocultas' : `${hiddenCount} ${hiddenCount === 1 ? 'oculta' : 'ocultas'} · mostrar`}
+            {showHidden ? 'Dejar de mostrar las ocultas' : `Mostrar ${hiddenCount} ${hiddenCount === 1 ? 'oculta' : 'ocultas'}`}
           </button>
         )}
       </div>

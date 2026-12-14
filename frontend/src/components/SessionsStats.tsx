@@ -1,3 +1,4 @@
+import { Chip, HeadMeta, Pill } from './meta'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Seg } from '../lib/Seg'
@@ -6,7 +7,7 @@ import { fmtEnergy } from '../lib/setAnalysis'
 import { useApp } from '../store'
 import type { SessionStats, StatTrack } from '../types'
 import { cleanTitle, fmtBpm, fmtDate, plural } from '../util'
-import { IconMix } from './icons'
+import { IconClock, IconList, IconMix } from './icons'
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`
@@ -141,13 +142,13 @@ function TrackList({ title, hint, items, suffix }: { title: string; hint: string
   return (
     <section className="card ss-list">
       <h3>{title}</h3>
-      <p className="muted">{hint}</p>
+      {hint && <p className="muted">{hint}</p>}
       {items.length === 0 ? <p className="faint">Todavía nada se repite lo suficiente.</p> : (
         <ol>
           {items.map((t) => (
             <li key={t.id} onClick={() => select(t.id)}>
               <div className="ellipsis"><b>{cleanTitle(t.title)}</b> <span className="muted">{t.artist}</span></div>
-              <span className="num faint">{fmtBpm(t.bpm)} · {formatKey(t.key, notation) || '–'}</span>
+              <span className="ss-nums"><Pill>{fmtBpm(t.bpm)} BPM</Pill><Pill>{formatKey(t.key, notation) || '–'}</Pill></span>
               <span className="num ss-count">{suffix(t)}</span>
             </li>
           ))}
@@ -178,7 +179,7 @@ export function SessionsStats() {
           <div className="eyebrow" style={{ marginBottom: 6 }}>Historial</div>
           <h1>Tus sesiones</h1>
           <div className="sub">
-            {s ? `${plural(s.sessions, 'sesión', 'sesiones')}${s.first ? ` · ${fmtDate(s.first)} a ${fmtDate(s.last)}` : ''}` : 'Cargando…'}
+            {s ? <HeadMeta><Chip icon={<IconList size={13} />} n={s.sessions.toLocaleString('es-AR')} unit={s.sessions === 1 ? 'sesión' : 'sesiones'} />{s.first ? <Chip icon={<IconClock size={13} />} n={`${fmtDate(s.first)} a ${fmtDate(s.last)}`} /> : null}</HeadMeta> : 'Cargando…'}
           </div>
         </div>
       </header>
@@ -202,7 +203,7 @@ export function SessionsStats() {
         <div className="setchart ss">
           <div className="setchart-stats stat-grid">
             <div><span className="eyebrow">Sesiones</span><span className="v">{s.sessions}</span></div>
-            <div><span className="eyebrow">Duración media</span><span className="v">{fmtMin(s.minutes)} <small>temas enteros</small></span></div>
+            <div><span className="eyebrow">Duración media</span><span className="v">{fmtMin(s.minutes)}</span></div>
             <div><span className="eyebrow">BPM medio</span><span className="v">{fmtBpm(s.bpm)}</span></div>
             <div title="En qué parte del set llega tu peak, en promedio"><span className="eyebrow">Tu peak llega</span><span className="v">{s.peak_at != null ? `al ${Math.round(s.peak_at * 100)}%` : '–'} <small>{s.peak_minute != null ? `min ${Math.round(s.peak_minute)}` : ''}</small></span></div>
             <div><span className="eyebrow">Temas distintos</span><span className="v">{s.tracks} <small>{s.plays} reproducciones</small></span></div>
@@ -210,7 +211,7 @@ export function SessionsStats() {
 
           <section>
             <h3 className="ss-h">Tu curva típica</h3>
-            <p className="muted ss-p">Cómo suele moverse la energía de tus sesiones, del arranque al final ({plural(st.curves, 'sesión', 'sesiones')} con datos). La franja es donde cae la mitad de ellas.</p>
+            <p className="muted ss-p">Energía de tus sesiones ({plural(st.curves, 'sesión', 'sesiones')}). La franja es donde cae la mitad.</p>
             <TypicalCurve data={st.typical} peakAt={s.peak_at} />
           </section>
 
@@ -222,14 +223,13 @@ export function SessionsStats() {
           )}
 
           <div className="ss-grid">
-            <TrackList title="Tus temas de peak" hint="Los que más veces quedaron en el punto más alto de la sesión." items={st.peak_tracks} suffix={(t) => `${t.count}×`} />
-            <TrackList title="Con qué abrís" hint="El primer tema de tus sesiones." items={st.openers} suffix={(t) => `${t.count}×`} />
-            <TrackList title="Con qué cerrás" hint="El último tema de tus sesiones." items={st.closers} suffix={(t) => `${t.count}×`} />
+            <TrackList title="Tus temas de peak" hint="" items={st.peak_tracks} suffix={(t) => `${t.count}×`} />
+            <TrackList title="Con qué abrís" hint="" items={st.openers} suffix={(t) => `${t.count}×`} />
+            <TrackList title="Con qué cerrás" hint="" items={st.closers} suffix={(t) => `${t.count}×`} />
             <TrackList title="Los tocabas seguido y ya no" hint="En 3 o más sesiones, y la última hace más de 6 meses." items={st.forgotten} suffix={(t) => (t.last ? fmtDate(t.last) : '')} />
             <section className="card ss-list ss-wide">
               <h3>Pasadas que más repetís</h3>
-              <p className="muted">El mismo tema seguido del mismo tema, en varias sesiones.</p>
-              {st.pairs.length === 0 ? <p className="faint">Todavía ninguna pasada se repite.</p> : (
+                            {st.pairs.length === 0 ? <p className="faint">Todavía ninguna pasada se repite.</p> : (
                 <ol>
                   {st.pairs.map((p) => (
                     <li key={`${p.a.id}-${p.b.id}`}>

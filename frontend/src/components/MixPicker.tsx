@@ -1,3 +1,4 @@
+import { Pill } from './meta'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp, usePlayer } from '../store'
@@ -13,7 +14,7 @@ import '../mixpicker.css'
 interface Row { track: Track; why: string | null }
 
 /**
- * "Probar mezcla con…": elegir el otro tema para el tema `a`.
+ * "Probar mezcla": elegir el otro tema para el tema `a`.
  * Primero lo que Batea sugiere después de `a`, después el que suena; la búsqueda recorre toda la colección.
  * Puro: no toca el store. `exclude` saca temas de la lista (el B actual, si se usa para cambiarlo).
  */
@@ -81,10 +82,10 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
   let n = 0
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal mixpicker" role="dialog" aria-label="Probar mezcla con…" onKeyDown={onKey}>
+      <div className="modal mixpicker" role="dialog" aria-label="Probar mezcla" onKeyDown={onKey}>
         <div className="mp-head">
-          <h2>Probar mezcla con…</h2>
-          {source && <div className="muted ellipsis">{cleanTitle(source.title)}{source.artist ? ` · ${source.artist}` : ''}</div>}
+          <h2>Probar mezcla</h2>
+          {source && <div className="muted note ellipsis"><b>{cleanTitle(source.title)}</b>{source.artist ? <span className="tpm-i">{source.artist}</span> : null}</div>}
         </div>
         <div className="mp-search">
           <IconSearch size={14} />
@@ -103,7 +104,7 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
                       <div className="thumb"><Sleeve id={t.id} title={t.title} trackKey={t.key} hasArt={t.has_art} size="s" px={36} /></div>
                       <div className="mp-main">
                         <div className="t ellipsis">{cleanTitle(t.title)}</div>
-                        <div className="meta ellipsis">{[t.artist, r.why].filter(Boolean).join(' · ') || ' '}</div>
+                        <div className="meta tpm">{t.artist ? <span className="tpm-i ellipsis">{t.artist}</span> : null}{r.why ? <Pill sm>{r.why}</Pill> : null}</div>
                       </div>
                       <span className="num muted mp-bpm">{t.bpm ? fmtBpm(t.bpm) : ''}</span>
                       <KeyBadge k={t.key} est={!!t.key_est} />

@@ -22,7 +22,7 @@ import re
 import time
 import urllib.request
 
-from . import db, runtime
+from . import db, plataforma, runtime
 
 REPO = "gianlucafarias/batea"
 DEFAULT_URL = f"https://raw.githubusercontent.com/{REPO}/main/update.json"
@@ -44,6 +44,8 @@ def parse(v: object) -> tuple[int, ...] | None:
 
 
 def enforced() -> bool:
+    if plataforma.ES_WINDOWS:   # sin instalador propio: el mínimo de las versiones de Mac no puede bloquear a Windows
+        return False
     if os.environ.get("BATEA_NO_UPDATE_CHECK") == "1":
         return False
     return runtime.frozen() or os.environ.get("BATEA_UPDATE_FORCE") == "1"

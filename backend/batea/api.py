@@ -3,18 +3,18 @@ from __future__ import annotations
 
 import json
 import mimetypes
-import subprocess
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, analysis, anlz, config, cues, db, discover, export, features, folders, jobs, keyfill, links, rbsync, recommend, runtime, setinsights, universe, updater, updates
+from . import agents, analysis, anlz, config, cues, db, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, setinsights, setplan, universe, updater, timeline, updates, wave2
+from .audio_export import router as audio_export_router
 from .sources import registry
 from .sources.base import KINDS, LABELS
 from .api_helpers import (
@@ -22,6 +22,7 @@ from .api_helpers import (
 )
 
 app = FastAPI(title="Batea")
+app.include_router(audio_export_router)
 db.init()
 with db.conn() as _c:
     discover.init(_c)
@@ -101,7 +102,7 @@ def update_restart() -> dict:
 def update_open() -> dict:
     """Abre en el navegador la descarga de la versión nueva (solo direcciones de este repositorio)."""
     url = updates.open_target()
-    subprocess.run(["open", url], check=False)
+    plataforma.abrir(url)
     return {"opened": url}
 
 
@@ -301,22 +302,6 @@ def sync_rekordbox() -> dict:
     return _start_syncs(["rekordbox"])[0].__dict__
 
 
-class AnalyzeFolder(BaseModel):
-    path: str
-    reanalyze: bool = False
-
-
-@app.post("/api/analyze/folder")
-def analyze_folder(body: AnalyzeFolder) -> dict:
-    p = Path(body.path).expanduser()
-    if not p.is_dir():
-        raise HTTPException(400, "La carpeta no existe")
-    reset_online_cache()
-    if body.reanalyze:
-        return jobs.start("analyze", f"Analizando {p.name}", lambda j: analysis.run_folder(j, str(p), True)).__dict__
-    return discover.start([str(p)]).__dict__
-
-
 # ---------------------------------------------------------------- música fuera de rekordbox
 class Paths(BaseModel):
     paths: list[str] = []
@@ -346,18 +331,12 @@ def discover_ignore(body: Folder) -> dict:
         return discover.ignore(c, body.folder)
 
 
-@app.post("/api/discover/analyze")
-def discover_analyze(body: Folder) -> dict:
-    reset_online_cache()
-    return discover.analyze_folder(body.folder).__dict__
-
-
 @app.post("/api/discover/reveal")
 def discover_reveal(body: Folder) -> dict:
     p = Path(body.folder)
     if not p.is_dir():
         raise HTTPException(404, "La carpeta no está disponible")
-    subprocess.run(["open", str(p)], check=False)
+    plataforma.abrir(p)
     return {"ok": True}
 
 
@@ -374,6 +353,14 @@ def folder_tree() -> list[dict]:
     reset_online_cache()
     with db.conn() as c:
         return folders.tree(c)
+
+
+@app.post("/api/folders/refresh")
+def folder_refresh(body: Folder) -> dict:
+    path = Path(body.folder)
+    if not path.is_absolute() or ".." in path.parts:
+        raise HTTPException(400, "La ruta de la carpeta no es válida")
+    return discover.start(folder=path).__dict__
 
 
 # ---------------------------------------------------------------- cajas
@@ -542,25 +529,30 @@ class TrackIds(BaseModel):
     track_ids: list[int]
 
 
+class AnalyzeTracks(TrackIds):
+    quality_track_ids: list[int] = []
+
+
 @app.post("/api/analyze/tracks")
-def analyze_tracks(body: TrackIds) -> dict:
-    """Analiza los temas elegidos (solo los que están fuera de rekordbox: los de rekordbox los analiza rekordbox)."""
+def analyze_tracks(body: AnalyzeTracks) -> dict:
+    """Encola el análisis musical de temas locales y, al final de la tanda, la calidad pedida."""
     reset_online_cache()
     with db.conn() as c:
-        q = ",".join("?" * len(body.track_ids)) or "NULL"
-        rows = c.execute(f"SELECT path FROM tracks WHERE id IN ({q}) AND source='local' AND path IS NOT NULL", body.track_ids).fetchall()
-    todo = [r[0] for r in rows if is_online(r[0])]
-    if not todo:
+        rows = c.execute(
+            """SELECT id, path FROM tracks WHERE id IN (SELECT value FROM json_each(?))
+               AND source='local' AND path IS NOT NULL""", (json.dumps(body.track_ids),)).fetchall()
+    todo = [(tid, path) for tid, path in rows if is_online(path)]
+    quality_after = _quality_candidates(body.quality_track_ids) if body.quality_track_ids else []
+    if not todo and not quality_after:
         raise HTTPException(400, "No hay temas para analizar (o el disco está desconectado)")
-    label = f"Analizando {Path(todo[0]).stem}" if len(todo) == 1 else f"Analizando {len(todo)} temas"
-    return analysis.enqueue(todo, label).__dict__
+    return analysis.enqueue([p for _, p in todo], ids=[tid for tid, _ in todo], quality_after=quality_after).__dict__
 
 
 def _outdated(c) -> list[tuple[int, str]]:
     """Temas propios analizados con una versión vieja del análisis (BPM poco confiable en temas duros)."""
     return [(r[0], r[1]) for r in c.execute(
         "SELECT id, path FROM tracks WHERE source='local' AND analyzed='audio' AND hidden=0 AND path IS NOT NULL "
-        "AND COALESCE(analysis_ver, 1) < ?", (analysis.ANALYSIS_VERSION,))]
+        "AND COALESCE(analysis_ver, 1) < ?", (analysis.OUTDATED_BELOW,))]
 
 
 @app.get("/api/analyze/outdated")
@@ -568,28 +560,179 @@ def analyze_outdated() -> dict:
     reset_online_cache()
     with db.conn() as c:
         rows = _outdated(c)
-    return {"count": len(rows), "online": sum(1 for _, p in rows if is_online(p)), "version": analysis.ANALYSIS_VERSION}
+    track_ids = [tid for tid, p in rows if is_online(p)]
+    return {"count": len(rows), "online": len(track_ids), "track_ids": track_ids, "version": analysis.OUTDATED_BELOW}
 
 
-@app.post("/api/analyze/outdated")
-def reanalyze_outdated() -> dict:
+class GradualStart(BaseModel):
+    limit: int | None = None
+
+
+@app.get("/api/analyze/gradual")
+def gradual_state() -> dict:
+    """Cuántos temas esperan el re-análisis de a poco y si hay uno corriendo. No arranca nada."""
     reset_online_cache()
-    with db.conn() as c:
-        todo = [p for _, p in _outdated(c) if is_online(p)]
-    if not todo:
-        raise HTTPException(400, "No hay temas para reanalizar con el disco conectado")
-    return analysis.enqueue(todo, f"Reanalizando {len(todo)} temas con el análisis nuevo").__dict__
+    return analysis.gradual_status()
+
+
+@app.post("/api/analyze/gradual/start")
+def gradual_start(body: GradualStart | None = None) -> dict:
+    """Arranca el re-análisis de a poco (un tema por vez, prioridad baja). Solo a pedido: nada lo llama solo."""
+    return analysis.start_gradual(body.limit if body else None).__dict__
+
+
+@app.post("/api/analyze/gradual/pause")
+def gradual_pause() -> dict:
+    analysis._gradual_paused.set()
+    return analysis.gradual_status()
+
+
+@app.post("/api/analyze/gradual/resume")
+def gradual_resume() -> dict:
+    analysis._gradual_paused.clear()
+    return analysis.gradual_status()
+
+
+@app.post("/api/analyze/gradual/stop")
+def gradual_stop() -> dict:
+    job = jobs.running("reanalyze")
+    if job:
+        jobs.cancel(job.id)
+    analysis._gradual_paused.clear()
+    return {"ok": bool(job)}
 
 
 @app.get("/api/analyze/queue")
-def analyze_queue() -> dict:
-    now, paths = analysis.queued()
-    if not now and not paths:
-        return {"now": None, "ids": []}
+def analyze_queue(job_id: str | None = None, after: int = 0) -> dict:
+    now, items, progress_job, completed_count, completed = analysis.queued(job_id, max(0, after))
+    every = ([now] if now else []) + items
+    paths = list(dict.fromkeys(p for _, p, tid in every if tid is None))
+    ids: dict[str, int] = {}
+    if paths:
+        with db.conn() as c:
+            ids = {r[1]: r[0] for r in c.execute(
+                f"SELECT id, path FROM tracks WHERE path IN ({','.join('?' * len(paths))}) AND source='local'", paths)}
+
+    def tid_of(it):
+        return it[2] if it[2] is not None else ids.get(it[1])
+
+    queued_ids: dict[str, list[int]] = {"music": [], "quality": []}
+    for item in items:
+        tid = tid_of(item)
+        if tid is not None:
+            queued_ids[item[0]].append(tid)
+    return {"now": tid_of(now) if now else None, "now_kind": now[0] if now else None,
+            "ids": list(dict.fromkeys(queued_ids["music"])), "quality_ids": list(dict.fromkeys(queued_ids["quality"])),
+            "job_id": progress_job, "completed_count": completed_count,
+            "completed": [{"kind": kind, "id": tid} for kind, tid in completed]}
+
+
+# ---------------------------------------------------------------- puntuación de calidad
+
+@app.get("/api/tracks/{tid}/quality")
+def track_quality(tid: int) -> dict:
+    """Nota de calidad con sus motivos. Sin ficha guardada la arma al momento leyendo el encabezado del archivo."""
     with db.conn() as c:
-        ids = {r[1]: r[0] for r in c.execute(
-            f"SELECT id, path FROM tracks WHERE path IN ({','.join('?' * (len(paths) + 1))}) AND source='local'", [now, *paths])}
-    return {"now": ids.get(now), "ids": [ids[p] for p in paths if p in ids]}
+        if not c.execute("SELECT 1 FROM tracks WHERE id=?", (tid,)).fetchone():
+            raise HTTPException(404, "No existe")
+        path = real_path(c, tid)
+        q = quality.get(c, tid, path)
+    return {"online": path is not None, "quality": q}
+
+
+class QualityListen(TrackIds):
+    again: bool = False
+    confirmed: bool = False
+
+
+def _quality_candidates(track_ids: list[int], again: bool = False) -> list[tuple[int, str]]:
+    reset_online_cache()
+    todo = []
+    with db.conn() as c:
+        for tid in dict.fromkeys(track_ids):
+            path = real_path(c, tid)
+            if path and quality.needs_listen(c, tid, path, again=again):
+                todo.append((tid, path))
+    return todo
+
+
+@app.post("/api/quality/pending")
+def quality_pending(body: TrackIds) -> dict:
+    """Cuenta por ficha guardada. El llamador puede limitarlo a los temas que ve disponibles."""
+    with db.conn() as c:
+        count = c.execute(
+            f"""SELECT COUNT(*) FROM tracks t LEFT JOIN track_quality q ON q.track_id=t.id
+                WHERE t.id IN (SELECT value FROM json_each(?)) AND ({quality.PENDING_SQL})""",
+            (json.dumps(body.track_ids),),
+        ).fetchone()[0]
+    return {"count": count}
+
+
+@app.post("/api/quality/listen")
+def quality_listen(body: QualityListen) -> dict:
+    """Escucha los temas elegidos, incluidos los de rekordbox, en la fila compartida."""
+    todo = _quality_candidates(body.track_ids, body.again)
+    if not todo or (len(todo) > 200 and not body.confirmed):
+        return {"count": len(todo)}
+    return analysis.enqueue([p for _, p in todo], kind="quality", ids=[tid for tid, _ in todo]).__dict__
+
+
+def _quality_scan(job) -> dict:
+    """Ficha técnica (solo encabezados, sin escuchar) de todos los temas con el archivo a mano."""
+    with db.conn() as c:
+        ids = [r[0] for r in c.execute("SELECT id FROM tracks WHERE hidden=0")]
+    done = missing = 0
+    for i in range(0, len(ids), 200):
+        if job.cancelled:
+            break
+        with db.conn() as c:
+            for tid in ids[i: i + 200]:
+                p = real_path(c, tid)
+                if p is None:
+                    missing += 1
+                    continue
+                try:
+                    if quality.get(c, tid, p):
+                        done += 1
+                except Exception:  # noqa: BLE001
+                    pass
+        job.update(min(0.99, (i + 200) / max(len(ids), 1)), f"Revisando archivos {min(i + 200, len(ids))}/{len(ids)}")
+    return {"revisados": done, "desconectados": missing,
+            "mensaje": f"{done} temas con nota" + (f" · {missing} sin el archivo a mano" if missing else "")}
+
+
+@app.post("/api/quality/scan")
+def quality_scan() -> dict:
+    reset_online_cache()
+    return jobs.start("quality_scan", "Revisando la calidad de los archivos", _quality_scan).__dict__
+
+
+@app.get("/api/quality/summary")
+def quality_summary() -> dict:
+    """Cuántos temas hay de cada nivel, para el resumen de la librería."""
+    import json as _json
+
+    with db.conn() as c:
+        uni = universe.clause(c)                 # mismo alcance que las listas (universo activo)
+        where, params = "t.hidden=0" + (f" AND {uni[0]}" if uni else ""), list(uni[1]) if uni else []
+        total = c.execute(f"SELECT COUNT(*) FROM tracks t WHERE {where}", params).fetchone()[0]
+        rows = c.execute(f"SELECT q.score, q.full, q.info, q.measure FROM track_quality q JOIN tracks t ON t.id=q.track_id WHERE {where}", params).fetchall()
+        uid = universe.active_id(c)
+        name = c.execute("SELECT name FROM universes WHERE id=?", (uid,)).fetchone() if uid else None
+    grades: dict[str, int] = {}
+    flags = {"inflado": 0, "recodificado": 0, "cdj": 0}
+    for r in rows:
+        if r["score"] is None:
+            continue
+        g = quality.grade(r["score"])[0]
+        grades[g] = grades.get(g, 0) + 1
+        s = quality.score(_json.loads(r["info"]), _json.loads(r["measure"]) if r["measure"] else None) or {"items": []}
+        keys = {i["key"] for i in s["items"] if i["level"] == "bad"} | {i["key"] for i in s["items"] if i["key"] == "inflado"}
+        for k in flags:
+            if k in keys:
+                flags[k] += 1
+    return {"total": total, "rated": sum(grades.values()), "listened": sum(1 for r in rows if r["full"]), "grades": grades, "flags": flags,
+            "universe": name[0] if name else None}
 
 
 @app.post("/api/crates/{cid}/tracks")
@@ -818,13 +961,15 @@ def waveform(tid: int, cols: int = 720) -> dict:
         return _wave_cache[ck]
     data = None
     if cache.exists():
-        data = json.loads(cache.read_text())
+        data = json.loads(cache.read_text(encoding="utf-8"))
     else:
         with db.conn() as c:
             r = c.execute("SELECT anlz_dir, bpm, duration FROM tracks WHERE id=?", (tid,)).fetchone()
+            off = timeline.offset_ms(c, tid)
         if r and r["anlz_dir"]:
             curves = anlz.read_curves(Path(r["anlz_dir"]), r["duration"])
             if curves is not None:
+                curves = anlz.shift_curves(curves, (off or 0.0) / 1000.0)      # rekordbox → línea de tiempo de Batea
                 data = features.waveform(curves, cols)
                 if curves.downbeats is not None:
                     data["downbeats"] = [round(float(x), 3) for x in curves.downbeats]
@@ -836,35 +981,53 @@ def waveform(tid: int, cols: int = 720) -> dict:
     return data
 
 
+_W2_HEADERS = {"Cache-Control": "private, no-cache"}      # se revalida siempre con el ETag: si se re-analiza, cambia
+
+
+@app.get("/api/tracks/{tid}/wave2")
+def wave2_data(tid: int, level: int | None = None, if_none_match: str | None = Header(None)) -> Response:
+    """Waveform de alta resolución (formato en wave2.py): application/octet-stream, 150 Hz y niveles de 4 en 4.
+    Sin `level` va el archivo entero (todos los niveles); con `level=n`, un archivo de un solo nivel (0 = 150 Hz).
+    Temas propios: lo escribe el análisis (404 si el tema es anterior: usar /waveform). Temas de rekordbox: sale del PWV5 completo."""
+    cache = analysis.wave2_cache(tid)
+    with db.conn() as c:
+        r = c.execute("SELECT anlz_dir FROM tracks WHERE id=?", (tid,)).fetchone()
+        off = timeline.offset_ms(c, tid)
+    if not r:
+        raise HTTPException(404, "No existe")
+    anlz_dir = Path(r["anlz_dir"]) if r["anlz_dir"] else None
+    ext = anlz_dir / "ANLZ0000.EXT" if anlz_dir else None
+    if anlz_dir and (not cache.exists() or (ext.exists() and ext.stat().st_mtime > cache.stat().st_mtime)):   # el análisis de rekordbox cambió
+        curves = anlz.read_curves(anlz_dir)
+        if curves is None or curves.rate != wave2.HZ or off is None:      # sin el archivo no se sabe el desfase de rekordbox
+            raise HTTPException(404, "Sin wave2")
+        curves = anlz.shift_curves(curves, off / 1000.0)                  # rekordbox → línea de tiempo de Batea
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_bytes(wave2.from_pwv5(curves.height, curves.bands))
+        plataforma.reemplazar(tmp, cache)
+    if not cache.exists():
+        raise HTTPException(404, "Sin wave2")
+    st = cache.stat()
+    etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{"all" if level is None else level}"'
+    if if_none_match == etag:
+        return Response(status_code=304, headers={**_W2_HEADERS, "ETag": etag})
+    body = cache.read_bytes()
+    if level is not None:
+        try:
+            body = wave2.single_level(body, level)
+        except ValueError:
+            raise HTTPException(400, "Nivel inexistente")
+    return Response(body, media_type="application/octet-stream", headers={**_W2_HEADERS, "ETag": etag})
+
+
 @app.get("/api/tracks/{tid}/grid")
 def grid(tid: int) -> dict:
     """Compases (tiempos de cada "1") para sincronizar dos temas al probar una mezcla."""
     with db.conn() as c:
-        r = c.execute("SELECT anlz_dir, bpm, duration, intro_bars, outro_bars FROM tracks WHERE id=?", (tid,)).fetchone()
-    if not r:
-        raise HTTPException(404, "No existe")
-    downbeats: list[float] = []
-    approx = False
-    if r["anlz_dir"]:
-        dat = anlz._read(Path(r["anlz_dir"]) / "ANLZ0000.DAT")
-        bg = anlz.read_beatgrid(dat) if dat else None
-        if bg and len(bg[1]) >= 4:
-            downbeats = [round(float(x), 4) for x in bg[1]]
-    if not downbeats:
-        cache = analysis.waveform_cache(tid)
-        if cache.exists():
-            downbeats = json.loads(cache.read_text()).get("downbeats") or []
-        approx = True                      # grilla propia: suele acertar, pero puede necesitar ajuste
-    if not downbeats and r["bpm"] and r["duration"]:
-        bar = 240.0 / r["bpm"]
-        downbeats = [round(i * bar, 4) for i in range(int(r["duration"] / bar))]
-    with db.conn() as c:
-        mine = cues.user_grid(c, tid)
-    if mine and r["duration"]:                       # grilla corregida a mano: manda sobre cualquier otra
-        return {"bpm": mine["bpm"], "duration": r["duration"], "downbeats": cues.grid_downbeats(mine, r["duration"]), "approx": False,
-                "intro_bars": r["intro_bars"], "outro_bars": r["outro_bars"], "user": True}
-    return {"bpm": r["bpm"], "duration": r["duration"], "downbeats": downbeats, "approx": approx,
-            "intro_bars": r["intro_bars"], "outro_bars": r["outro_bars"]}
+        r = c.execute("SELECT id, anlz_dir, bpm, duration, intro_bars, outro_bars FROM tracks WHERE id=?", (tid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "No existe")
+        return setplan.track_grid(c, r)[0]
 
 
 def _real_path(tid: int) -> str | None:
@@ -917,7 +1080,7 @@ def artwork(tid: int, size: str = "m"):
 def reveal(tid: int) -> dict:
     p = _real_path(tid)
     if p:
-        subprocess.run(["open", "-R", p], check=False)
+        plataforma.revelar(p)
         return {"ok": True}
     raise HTTPException(404, "Archivo no disponible")
 
@@ -1117,7 +1280,7 @@ def get_cues(tid: int) -> dict:
             raise HTTPException(404, "No existe")
         source, mine = cues.effective(c, tid)
         has_rb = c.execute("SELECT COUNT(*) FROM rb_cues WHERE track_id=?", (tid,)).fetchone()[0] > 0
-        return {"source": source, "cues": mine, "has_rekordbox": has_rb, "grid": cues.xml_tempo(c, tid) or cues.pqtz_segments(row["anlz_dir"]),
+        return {"source": source, "cues": mine, "has_rekordbox": has_rb, "grid": cues.xml_tempo(c, tid) or cues.pqtz_segments(row["anlz_dir"], -(timeline.offset_ms(c, tid) or 0.0) / 1000.0),
                 "user_grid": cues.user_grid(c, tid),
                 "from_rekordbox": row["rb_id"] is not None}
 
@@ -1243,6 +1406,20 @@ def put_mix_settings(a: int, b: int, body: MixSettingsIn) -> dict:
     return {"ok": True}
 
 
+@app.delete("/api/mixes/{a}/{b}")
+def delete_mix_settings(a: int, b: int) -> dict:
+    with db.conn() as c:
+        deleted = c.execute("DELETE FROM mix_settings WHERE a=? AND b=?", (a, b)).rowcount > 0
+    return {"ok": True, "deleted": deleted}
+
+
+@app.get("/api/set/{crate_id}/plan")
+def set_plan(crate_id: int) -> dict:
+    with db.conn() as c:
+        c.execute("BEGIN")  # la sincronización puede traer un orden nuevo mientras se leen las mezclas
+        return setplan.plan(c, crate_id)
+
+
 class SetIds(BaseModel):
     ids: list[int]
 
@@ -1311,12 +1488,9 @@ def map_points(crate: str | None = None) -> dict:
         rows = query_tracks(c, crate or "all", {})
         pts = [r for r in rows if r["bpm"]]
         ids = {r["id"] for r in pts}
-        # energía continua (percentil dentro de la librería) para que el mapa no quede en franjas
-        raw = c.execute("SELECT id, energy_raw FROM tracks WHERE energy_raw IS NOT NULL ORDER BY energy_raw").fetchall()
-        cont = {r["id"]: 1 + 9 * i / max(len(raw) - 1, 1) for i, r in enumerate(raw)}
         for r in pts:
-            if r["energy_user"] is None and r["id"] in cont:
-                r["energy"] = round(cont[r["id"]], 2)
+            if r["energy_user"] is None and r["energy_fine"] is not None:
+                r["energy"] = r["energy_fine"]
         edges = []
         for r in c.execute("SELECT a, b, kind, source, count FROM relations"):
             if r["a"] in ids and r["b"] in ids:
@@ -1495,7 +1669,10 @@ def reveal_export(body: RevealIn | None = None) -> dict:
         p = Path(body.path).resolve()
         if p != root and root not in p.parents:
             raise HTTPException(400, "Ese archivo no está en la carpeta de exportación")
-    subprocess.run(["open", "-R", str(p)] if p.exists() else ["open", str(config.EXPORT_DIR)], check=False)
+    if p.exists():
+        plataforma.revelar(p)
+    else:
+        plataforma.abrir(config.EXPORT_DIR)
     return {"ok": True}
 
 

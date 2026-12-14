@@ -1,8 +1,10 @@
+import { playbackBlocked, useAudioExport } from '../../store'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audioUrl } from '../../api'
 import { cleanTitle } from '../../util'
+import { attachLimiter, createSetGraph, type Strip } from '../set/setEngine'
 import { evaluate, type Automation, type Held } from './automation'
-import { clamp, makeTiming, type Deck, type Placement, type Side, type Timing, type Transition } from './model'
+import { clamp, makeTiming, stretchFactor, type Deck, type Placement, type Side, type Timing, type Transition } from './model'
 import { buildPeaks, type Peaks } from './peaks'
 
 export type EQ = readonly [number, number, number]
@@ -33,11 +35,7 @@ interface Options extends Omit<Config, 'timing'> {
 }
 
 interface Voice { source: AudioBufferSourceNode; gain: GainNode }
-interface Channel {
-  bands: [BiquadFilterNode, BiquadFilterNode, BiquadFilterNode]
-  level: GainNode
-  applied: Float64Array
-}
+type Channel = Strip & { applied: Float64Array }
 
 interface Engine { ctx: AudioContext; master: GainNode; A: Channel; B: Channel }
 interface Media { duration: number | null; peaks: Peaks | null }
@@ -45,8 +43,6 @@ interface Media { duration: number | null; peaks: Peaks | null }
 const FLAT: EQ = [0, 0, 0]
 const EMPTY_MEDIA: Media = { duration: null, peaks: null }
 const SIDES: readonly Side[] = ['A', 'B']
-/** Cuánto hay que estirar el audio (sin tocar el tono) para que, reproducido a `pitch`, suene a `speed`. */
-const factorOf = ({ speed, pitch }: DeckSound) => Math.abs(speed / pitch - 1) < 1e-6 ? 1 : speed / pitch
 export const DEFAULT_MANUAL: ManualMix = { x: 0, A: FLAT, B: FLAT, law: 'bass' }
 
 function mixAt(out: ManualMix, c: Config, t: number) {
@@ -66,26 +62,6 @@ function mixAt(out: ManualMix, c: Config, t: number) {
   }
 }
 
-function createChannel(ctx: AudioContext, master: GainNode): Channel {
-  const low = ctx.createBiquadFilter()
-  low.type = 'lowshelf'
-  low.frequency.value = 120
-  const mid = ctx.createBiquadFilter()
-  mid.type = 'peaking'
-  mid.frequency.value = 1000
-  mid.Q.value = 0.7
-  const high = ctx.createBiquadFilter()
-  high.type = 'highshelf'
-  high.frequency.value = 4000
-  const level = ctx.createGain()
-  level.gain.value = 0
-  low.connect(mid)
-  mid.connect(high)
-  high.connect(level)
-  level.connect(master)
-  return { bands: [low, mid, high], level, applied: new Float64Array(4).fill(NaN) }
-}
-
 function applyChannel(channel: Channel, gain: number, eq: EQ, when: number, smooth: number) {
   const { applied, bands, level } = channel
   if (applied[3] !== gain) {
@@ -100,6 +76,7 @@ function applyChannel(channel: Channel, gain: number, eq: EQ, when: number, smoo
 }
 
 export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options) {
+  const exporting = useAudioExport((s) => s.running)
   const [media, setMedia] = useState({ A: EMPTY_MEDIA, B: EMPTY_MEDIA })
   const { placement, length, rate, sound, auto, style, manual, automation, held, bar, onFrame } = options
   const durA = media.A.duration, durB = media.B.duration
@@ -175,7 +152,7 @@ export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options
     source.playbackRate.value = speed / factor
     const gain = e.ctx.createGain()
     gain.gain.value = 0
-    source.connect(gain).connect(e[side].bands[0])
+    source.connect(gain).connect(e[side].input)
     gain.gain.setValueAtTime(0, at)
     gain.gain.linearRampToValueAtTime(1, at + 0.012)
     source.onended = () => {
@@ -239,6 +216,7 @@ export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options
   }, [apply, pause, startAt])
 
   const toggle = useCallback(() => {
+    if (playbackBlocked()) return
     const e = engine.current, { timing, onFrame } = config.current
     const t = transport.current
     if (!e || !timing || !buffers.current.A || !buffers.current.B || !primed.current) return
@@ -257,16 +235,19 @@ export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options
   }, [apply, pause, startAt])
 
   useEffect(() => {
-    if (!decks || (!decks.A.t.online && !decks.B.t.online)) return
+    if (exporting || !decks || (!decks.A.t.online && !decks.B.t.online)) return
+    const rawBuffers = buffers.current
+    const clock = transport.current
     const abort = new AbortController()
     const stopPeaks: (() => void)[] = []
     let ctx: AudioContext | undefined
+    let graph: ReturnType<typeof createSetGraph>
     try {
       const Ctx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      ctx = new Ctx({ latencyHint: 'playback' })
-      const master = ctx.createGain()
-      master.connect(ctx.destination)
-      engine.current = { ctx, master, A: createChannel(ctx, master), B: createChannel(ctx, master) }
+      try { ctx = new Ctx({ latencyHint: 'playback', sampleRate: 44100 }) } catch { ctx = new Ctx({ latencyHint: 'playback' }) }
+      graph = createSetGraph(ctx, 2)
+      const [A, B] = graph.strips.map((strip) => ({ ...strip, applied: new Float64Array(4).fill(NaN) }))
+      engine.current = { ctx, master: graph.master, A, B }
       apply(virtualT())
     } catch {
       void ctx?.close().catch(() => {})
@@ -283,7 +264,7 @@ export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options
         if (abort.signal.aborted) return
         const buffer = await new Promise<AudioBuffer>((ok, error) => { void ctx!.decodeAudioData(raw, ok, error)?.catch(error) })
         if (abort.signal.aborted) return
-        buffers.current[side] = buffer
+        rawBuffers[side] = buffer
         setDecoded((d) => ({ ...d, [side]: buffer }))
         setMedia((m) => ({ ...m, [side]: { duration: buffer.duration, peaks: null } }))
         stopPeaks.push(buildPeaks(buffer, (peaks) => {
@@ -293,24 +274,29 @@ export function useMixAudio(decks: { A: Deck; B: Deck } | null, options: Options
         if (!abort.signal.aborted) setError(`No pude decodificar “${cleanTitle(track.title)}”.`)
       }
     }
-    void decode('A')
-    void decode('B')
+    // Espera el grafo antes de habilitar la escucha, para que el limitador no entre a mitad del playback.
+    void attachLimiter(ctx, graph).catch(() => false).then(() => {
+      if (abort.signal.aborted) return
+      void decode('A')
+      void decode('B')
+    })
     return () => {
       abort.abort()
       stopPeaks.forEach((stop) => stop())
       stopVoice('A')
       stopVoice('B')
-      buffers.current.A = buffers.current.B = null
+      rawBuffers.A = rawBuffers.B = null
       stretched.current = { A: null, B: null }
       primed.current = false
       setDecoded({ A: null, B: null })
-      transport.current.playing = false
+      clock.playing = false
+      setPlaying(false)
       engine.current = null
       void ctx?.close().catch(() => {})
     }
-  }, [apply, decks, stopVoice, virtualT])
+  }, [apply, decks, exporting, stopVoice, virtualT])
 
-  const factorA = factorOf(sound.A), factorB = factorOf(sound.B)
+  const factorA = stretchFactor(sound.A.speed, sound.A.pitch), factorB = stretchFactor(sound.B.speed, sound.B.pitch)
   const stretchSide = useCallback((side: Side, buffer: AudioBuffer | null, factor: number) => {
     if (!buffer) { setReady((r) => r[side] ? { ...r, [side]: false } : r); return }
     const current = stretched.current[side]

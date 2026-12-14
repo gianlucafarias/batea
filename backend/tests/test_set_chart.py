@@ -31,6 +31,42 @@ if __name__ == "__main__":
 
 
 class EnergyScaleTests(unittest.TestCase):
+    def test_restaura_la_energia_original_despues_del_experimento(self):
+        r = run("""
+with db.conn() as c:
+    c.execute('ALTER TABLE tracks ADD COLUMN energy_v3 REAL')
+    db.set_meta(c, 'energy_scale', '4')
+    c.execute('UPDATE tracks SET energy_raw=0.1, energy_v3=1.5, energy_auto=10 WHERE id=?', (a,))
+    c.execute('UPDATE tracks SET energy_raw=0.6 WHERE id=?', (b,))
+    c.execute('UPDATE tracks SET energy_v3=1.2, energy_auto=10, energy_fine=10, energy=4 WHERE id=?', (c3,))
+db.init()
+with db.conn() as c:
+    print(json.dumps({str(t): list(c.execute('SELECT energy_auto, energy_fine, energy FROM tracks WHERE id=?', (t,)).fetchone()) for t in (a, b, c3)}))
+""")
+        self.assertEqual(list(r.values()), [[1, 1.0, None], [10, 10.0, None], [None, None, 4]])
+
+    def test_migracion_usa_la_misma_escala_en_lista_y_mapa(self):
+        r = run("""
+with db.conn() as c:
+    db.set_meta(c, 'energy_scale', '3')
+    for tid, raw in zip(ids, [0.10, 0.30, 0.31, 0.85]):
+        c.execute("UPDATE tracks SET energy_raw=?, energy_auto=10 WHERE id=?", (raw, tid))
+    c.execute("UPDATE tracks SET energy=2 WHERE id=?", (d,))
+    c.execute("UPDATE tracks SET energy_auto=6 WHERE id=?", (e,))
+db.init()
+with db.conn() as c:
+    tracks = {t['id']: t for t in api.query_tracks(c, 'all', {})}
+points = {p[0]: p[2] for p in api.map_points()['points']}
+print(json.dumps({
+    'list': [tracks[t]['energy'] for t in ids],
+    'fine': [tracks[t]['energy_fine'] for t in ids],
+    'map': [points[t] for t in ids],
+}))
+""")
+        self.assertEqual(r["list"], [1, 3, 3, 2, 6])
+        self.assertEqual(r["map"], [*r["fine"][:3], 2, 6])
+        self.assertLess(r["map"][1], r["map"][2])
+
     def test_analisis_propio_se_compara_en_la_escala_de_rekordbox(self):
         # antes: un tema analizado por Batea con energía cruda 0,6 quedaba arriba de todos los de rekordbox (0,05–0,5)
         r = run("""
@@ -129,3 +165,24 @@ print(json.dumps({'seq': seq, 'want': [a, b, a, c3, b], 'n': st['sessions'][0]['
 """)
         self.assertEqual(r["seq"], r["want"])
         self.assertEqual(r["n"], 5)
+
+
+class StaleGridTests(unittest.TestCase):
+    def test_grilla_de_un_analisis_viejo_se_marca_para_la_mezcla(self):
+        r = run("""
+from batea import analysis, setplan
+with db.conn() as c:
+    c.execute("UPDATE tracks SET source='local', analyzed='audio', duration=120")
+    c.execute("UPDATE tracks SET analysis_ver=? WHERE id=?", (analysis.ANALYSIS_VERSION - 1, a))
+    c.execute("UPDATE tracks SET analysis_ver=? WHERE id=?", (analysis.ANALYSIS_VERSION, b))
+for t in (a, b):
+    analysis.waveform_cache(t).write_text(json.dumps({'downbeats': [0.2, 2.1, 4.0]}))
+old = api.grid(a)                           # análisis anterior: la grilla puede estar corrida
+new = api.grid(b)                           # análisis actual
+nowave = api.grid(c3)                       # sin análisis ni onda: grilla regular desde 0
+with db.conn() as c:
+    c.execute("INSERT INTO user_grids(track_id, inizio, bpm, battito) VALUES (?,?,?,?)", (a, 0.2, 128.0, 1))
+mine = api.grid(a)                          # corregida a mano en el editor: manda y no está vieja
+print(json.dumps({'old': old['stale'], 'new': new['stale'], 'none': nowave['stale'], 'mine': mine['stale']}))
+""")
+        self.assertEqual(r, {"old": True, "new": False, "none": True, "mine": False})

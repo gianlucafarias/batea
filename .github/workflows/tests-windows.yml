@@ -1,0 +1,60 @@
+# Corre las pruebas del backend en un Windows de GitHub, para ver qué falla antes de tener un instalador.
+# Se lanza al subir a la rama «windows-ci» o a mano: Actions → «Pruebas en Windows» → Run workflow.
+#
+# PYTHONUTF8 no se define a propósito: así se ven los errores de codificación que tendría una persona real
+# (Windows usa cp1252 por defecto para abrir archivos de texto).
+#
+# No corre `python -m batea.selftest`: pide la interfaz compilada (frontend/dist), que acá no se arma,
+# analiza audio en procesos aparte y todavía prueba cosas de macOS (rutas, instalador). Se suma cuando haya build de Windows.
+
+name: Pruebas en Windows
+
+on:
+  push:
+    branches: [windows-ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Backend en Windows (Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-windows.in
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-windows.in pytest
+          python -m pip list
+
+      - name: Importar los módulos principales
+        env:
+          BATEA_HOME: ${{ runner.temp }}/batea-home
+          BATEA_RB_DIR: ${{ runner.temp }}/batea-rb
+        run: python -c "import batea.main, batea.api, batea.mcp_server, batea.links, batea.plataforma; print('imports ok')"
+
+      - name: Pruebas (unittest)
+        env:
+          BATEA_HOME: ${{ runner.temp }}/batea-home
+          BATEA_RB_DIR: ${{ runner.temp }}/batea-rb
+        run: python -m unittest discover -s tests -v
+
+      - name: Pruebas de exportación de audio (pytest)
+        env:
+          BATEA_HOME: ${{ runner.temp }}/batea-home
+          BATEA_RB_DIR: ${{ runner.temp }}/batea-rb
+        run: python -m pytest -q tests/test_audio_export.py

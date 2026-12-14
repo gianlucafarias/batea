@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from .. import config, rbsync
+from .. import config, plataforma, rbsync
 from ..jobs import Job
 from .base import LABELS, SourceDump, SourceInfo, SourceLocation
 
@@ -13,7 +13,7 @@ from .base import LABELS, SourceDump, SourceInfo, SourceLocation
 def _version() -> str | None:
     """"rekordbox 7" se deduce del nombre de la carpeta en /Applications (solo listar, no abre nada)."""
     try:
-        for p in sorted(Path("/Applications").glob("rekordbox*"), reverse=True):
+        for p in plataforma.apps_rekordbox():
             m = re.search(r"(\d+(?:\.\d+)*)", p.name)
             if m:
                 return m.group(1)
@@ -24,7 +24,7 @@ def _version() -> str | None:
 
 def _running() -> bool:
     try:
-        out = subprocess.run(["/usr/bin/pgrep", "-x", "rekordbox"], capture_output=True, text=True, timeout=3).stdout
+        out = plataforma.procesos("-x", "rekordbox", programa="rekordbox", capture_output=True, text=True, timeout=3).stdout
         return bool(out.strip())
     except (OSError, subprocess.SubprocessError):
         return False

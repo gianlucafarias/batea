@@ -42,11 +42,11 @@ def build_info() -> dict:
     scripts/make_dist.sh); en desarrollo se lee VERSION y la huella es "dev"."""
     if frozen():
         try:
-            return json.loads((resource_dir() / "build_info.json").read_text())
+            return json.loads((resource_dir() / "build_info.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {"version": "?", "arch": platform.machine(), "fingerprint": "?", "built_at": None}
     try:
-        ver = (Path(__file__).resolve().parent.parent.parent / "VERSION").read_text().strip()
+        ver = (Path(__file__).resolve().parent.parent.parent / "VERSION").read_text(encoding="utf-8").strip()
     except OSError:
         ver = "dev"
     return {"version": ver, "arch": platform.machine(), "fingerprint": "dev", "built_at": None}

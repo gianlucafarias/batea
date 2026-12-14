@@ -1,3 +1,4 @@
+import { Pill } from './meta'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../store'
@@ -5,6 +6,7 @@ import type { EditorCrate } from '../types'
 import { IconCheck, IconChevron, IconPencil, IconPlus } from './icons'
 import { HoverList } from '../lib/fluidHover'
 import { spring, usePresence } from '../lib/motion'
+import { useDialog } from '../lib/useDialog'
 
 /** Selector del universo de trabajo, arriba en la barra lateral. */
 export function UniverseSwitcher() {
@@ -23,11 +25,9 @@ export function UniverseSwitcher() {
   return (
     <div className="uni" data-tour="universe" ref={ref}>
       <button className="uni-btn" onClick={() => setOpen(!open)} title="Qué parte de la librería ves" aria-expanded={open}>
-        <span style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
-          <span className="uni-label">Universo</span>
+        <span style={{ minWidth: 0, textAlign: 'left' }}>
           <span className="ellipsis" style={{ display: 'block', fontWeight: 600 }}>{active ? active.name : 'Toda la librería'}</span>
         </span>
-        <span className="num faint" style={{ fontSize: 11 }}>{(active ? active.count : universes.total).toLocaleString('es-AR')}</span>
         <IconChevron size={12} style={{ transform: 'rotate(90deg)', color: 'var(--faint)' }} />
       </button>
       {shown && (
@@ -74,6 +74,7 @@ export function UniverseEditor() {
   const [count, setCount] = useState<number | null>(null)
   const [q, setQ] = useState('')
   const [ue, closing] = usePresence(universeEditor, spring.slow.exit)
+  const dialog = useDialog(() => setUniverseEditor(null))
   const editing = ue?.id != null ? universes?.items.find((u) => u.id === ue.id) : undefined
 
   useEffect(() => {
@@ -143,7 +144,7 @@ export function UniverseEditor() {
             </button>
           ) : <span style={{ width: 12 }} />}
           <input type="checkbox" checked={checked} disabled={inherited} onChange={() => toggle(c)} />
-          <span className="ellipsis" style={{ fontWeight: isFolder ? 650 : 450 }}>{c.name}{c.kind === 'user' ? ' · caja tuya' : ''}</span>
+          <span className="ellipsis" style={{ fontWeight: isFolder ? 650 : 450 }}>{c.name}</span>{c.kind === 'user' ? <Pill sm>Caja tuya</Pill> : null}
           <span className="count" style={{ display: 'flex', gap: 10 }}>
             {!isFolder && c.bpm ? <span title="BPM mediano">{bpmHint(c.bpm)} bpm</span> : null}
             <span style={{ minWidth: 34, textAlign: 'right' }}>{total.toLocaleString('es-AR')}</span>
@@ -164,7 +165,7 @@ export function UniverseEditor() {
       } else {
         const r = await api.createUniverse(name.trim() || 'Mi universo', ids)
         await activateUniverse(r.active)
-        toast(`Universo “${name.trim() || 'Mi universo'}” activo: Batea ahora solo ve esos temas`)
+        toast(`Universo “${name.trim() || 'Mi universo'}” activo`)
       }
       setUniverseEditor(null)
     } catch (e) { toast((e as Error).message, 'error') }
@@ -172,16 +173,15 @@ export function UniverseEditor() {
 
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && setUniverseEditor(null)}>
-      <div className="modal" style={{ width: 640 }}>
+      <div className="modal" style={{ width: 640 }} ref={dialog} role="dialog" aria-modal="true" aria-labelledby="universe-t">
         <div>
-          <h2>{editing ? 'Editar universo' : 'Nuevo universo'}</h2>
+          <h2 id="universe-t">{editing ? 'Editar universo' : 'Nuevo universo'}</h2>
           <p className="muted" style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
-            Elegí las playlists y carpetas con las que querés trabajar. Mientras el universo esté activo, las bateas, el mapa,
-            las sugerencias y la bandeja de sin clasificar solo muestran esos temas. El resto queda guardado y vuelve al elegir “Toda la librería”.
+            Elegí las playlists y carpetas de este universo. Bateas, mapa y sugerencias solo muestran esos temas.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <input className="input" style={{ flex: 1 }} placeholder="Nombre (ej: Techno)" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <input className="input" style={{ flex: 1 }} placeholder="Nombre (ej: Techno)" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
           <input className="input" style={{ width: 190 }} placeholder="Buscar playlist…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <HoverList className="check-list" style={{ maxHeight: 380 }}>

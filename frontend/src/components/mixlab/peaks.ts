@@ -1,3 +1,5 @@
+import { buildBands, type Bands } from './bands'
+
 export interface PeakLevel {
   block: number
   min: Int16Array
@@ -7,6 +9,8 @@ export interface PeakLevel {
 export interface Peaks {
   sampleRate: number
   levels: PeakLevel[]
+  /** Picos por banda (graves, medios, agudos); llegan un poco después que los niveles. */
+  bands?: Bands
 }
 
 const BLOCK = 64
@@ -22,7 +26,7 @@ export function buildPeaks(buffer: AudioBuffer, done: (peaks: Peaks) => void): (
     levels.push({ block, min: new Int16Array(count), max: new Int16Array(count) })
   }
 
-  let level = 0, index = 0, timer = 0
+  let level = 0, index = 0, timer = 0, stopBands = () => undefined as void
   const step = () => {
     const { min, max } = levels[level]
     const prev = levels[level - 1]
@@ -55,12 +59,14 @@ export function buildPeaks(buffer: AudioBuffer, done: (peaks: Peaks) => void): (
       level++
       index = 0
       if (level === levels.length) {
-        done({ sampleRate, levels })
+        const base: Peaks = { sampleRate, levels }
+        done(base)
+        stopBands = buildBands(buffer, (bands) => done({ ...base, bands }))
         return
       }
     }
     timer = window.setTimeout(step, 0)
   }
   timer = window.setTimeout(step, 0)
-  return () => window.clearTimeout(timer)
+  return () => { window.clearTimeout(timer); stopBands() }
 }

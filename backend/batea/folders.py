@@ -13,7 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from . import universe
-from .api_helpers import _volume_mounted
+from .api_helpers import FileCheck, _volume_mounted
 
 HOME = str(Path.home())
 
@@ -56,26 +56,17 @@ def tree(c: sqlite3.Connection, uni_clause: tuple[str, list] | None | object = A
     uni = universe.clause(c) if uni_clause is ACTIVE else uni_clause
     extra, params = (" AND " + uni[0], uni[1]) if uni else ("", [])
     items: list[tuple[str, int]] = []
-    exists: dict[str, bool] = {}
+    here = FileCheck()  # el archivo tiene que seguir en esa carpeta (si lo movieron, no se queda en la vieja)
 
     for tid, path in c.execute(f"SELECT t.id, t.path FROM tracks t WHERE t.hidden=0 AND t.path IS NOT NULL{extra}", params):
-        d = os.path.dirname(path)
-        r = _root(d)
-        if not r:
-            continue
-        if r[0].startswith("/Volumes/") and not _volume_mounted(r[0]):
-            items.append((d, tid))  # disco desconectado: no se puede comprobar
-            continue
-        ok = exists.get(d)
-        if ok is None:
-            ok = exists[d] = os.path.isdir(d)
-        if ok:
-            items.append((d, tid))
+        if _root(os.path.dirname(path)) and here.exists(path):
+            items.append((os.path.dirname(path), tid))
     try:
         for tid, path in c.execute(
             "SELECT t.id, f.path FROM found_files f JOIN tracks t ON t.id=f.ref_id "
             f"WHERE f.state IN ('copy','track') AND t.hidden=0{extra}", params):
-            items.append((os.path.dirname(path), tid))
+            if _root(os.path.dirname(path)) and here.exists(path):
+                items.append((os.path.dirname(path), tid))
     except sqlite3.OperationalError:
         pass
 

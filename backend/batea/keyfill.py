@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 
 from .analysis import low_priority
-from . import db, keys, universe
+from . import db, jobs, keys, universe
 from .api_helpers import is_online, reset_online_cache
 from .jobs import Job
 
@@ -127,6 +127,13 @@ def status(c) -> dict:
 
 
 def run(job: Job) -> dict:
+    with jobs.heavy_work(job) as ready:
+        if not ready:
+            return {"cancelado": True, "mensaje": "Completado de tonalidades cancelado"}
+        return _run(job)
+
+
+def _run(job: Job) -> dict:
     reset_online_cache()
     with db.conn() as c:
         uni = universe.clause(c)
@@ -154,6 +161,10 @@ def run(job: Job) -> dict:
             exact = compat = n = 0
             futs = {pool.submit(_safe, p): truth for _, p, truth in known}
             for fut in as_completed(futs):
+                if job.cancelled:
+                    for f in futs:
+                        f.cancel()
+                    return {**result, "cancelado": True, "mensaje": "Completado de tonalidades cancelado"}
                 k, _, err = fut.result()
                 done += 1
                 job.update(done / total, f"Midiendo precisión contra rekordbox {done}/{len(known)}")
@@ -171,6 +182,8 @@ def run(job: Job) -> dict:
                     db.set_meta(c, "key_accuracy", json.dumps(acc))
 
         # 2) completar
+        if job.cancelled:
+            return {**result, "cancelado": True, "mensaje": "Completado de tonalidades cancelado"}
         futs = {pool.submit(_safe, p): tid for tid, p in todo}
         batch: list[tuple[str, int]] = []
         none: list[tuple[int]] = []

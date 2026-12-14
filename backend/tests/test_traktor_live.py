@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -228,6 +229,7 @@ class TraktorLiveTests(unittest.TestCase):
             self.connect(settings).close()
 
 
+@unittest.skipUnless(sys.platform == "darwin", "solo macOS: comprueba los argumentos de pgrep y lsof")
 class TraktorOpenFilesTests(unittest.TestCase):
     def test_filters_audio_and_throttles_lsof(self):
         first = "/Volumes/Música/Uno.MP3"

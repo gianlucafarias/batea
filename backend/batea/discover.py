@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import sqlite3
+import subprocess
 import threading
 import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, jobs
+from . import config, db, jobs, plataforma
 from .api_helpers import is_online, reset_online_cache
 from .jobs import Job
 
@@ -38,6 +40,8 @@ PROJECT_MARKERS = ("Ableton Project Info",)
 EXTS = config.AUDIO_EXTS - {".mp4"}      # .mp4 casi siempre es video
 SKIP_NAMES = {"Library", "Applications", "node_modules", "__pycache__", "site-packages", "Backups.backupdb", "PIONEER",
               "Cache", "Caches", "cache", "Temp", "tmp"}
+SKIP_NAMES_WINDOWS = {"windows", "program files", "program files (x86)", "programdata", "appdata", "$recycle.bin",
+                      "system volume information"}      # solo en Windows (en Mac una carpeta así no se saltea); sin distinguir mayúsculas
 SKIP_SUFFIXES = (".app", ".bundle", ".framework", ".photoslibrary", ".musiclibrary", ".logicx", ".band", ".tvlibrary")
 
 SCHEMA = """
@@ -68,12 +72,39 @@ def init(c) -> None:
 
 
 # ---------------------------------------------------------------- dónde buscar
+def readonly_images(info: bytes) -> set[str]:
+    """Puntos de montaje de las imágenes de disco de solo lectura, según `hdiutil info -plist`."""
+    try:
+        images = plistlib.loads(info).get("images", [])
+    except Exception:
+        return set()
+    return {e["mount-point"] for img in images if not img.get("writeable", True)
+            for e in img.get("system-entities", []) if e.get("mount-point")}
+
+
+_images: tuple[tuple[str, ...], set[str]] = ((), set())
+
+
+def _installer_volumes(vols: list[str]) -> set[str]:
+    """Instaladores (.dmg) abiertos. Se pregunta solo cuando cambian los discos montados."""
+    global _images
+    key = tuple(vols)
+    if key != _images[0]:
+        try:
+            found = readonly_images(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True, timeout=10).stdout)
+        except (OSError, subprocess.SubprocessError):
+            found = set()
+        _images = (key, found)
+    return _images[1]
+
+
 def roots() -> list[Path]:
     out = [config.HOME]
     try:
         vols = sorted(os.listdir("/Volumes"))
     except OSError:
         vols = []
+    installers = _installer_volumes(vols) if vols else set()
     for v in vols:
         p = Path("/Volumes") / v
         try:
@@ -81,7 +112,7 @@ def roots() -> list[Path]:
                 continue
         except OSError:
             continue
-        if "timemachine" in v.lower() or v.startswith("com.apple") or (p / "Backups.backupdb").exists():
+        if str(p) in installers or "timemachine" in v.lower() or v.startswith("com.apple") or (p / "Backups.backupdb").exists():
             continue
         out.append(p)
     return out
@@ -92,7 +123,8 @@ def volumes() -> set[str]:
 
 
 def _skip_dir(name: str) -> bool:
-    return name.startswith(".") or name in SKIP_NAMES or name.endswith(SKIP_SUFFIXES) or bool(SAMPLE_DIR.search(name))
+    return (name.startswith(".") or name in SKIP_NAMES or name.endswith(SKIP_SUFFIXES) or bool(SAMPLE_DIR.search(name))
+            or (plataforma.ES_WINDOWS and name.lower() in SKIP_NAMES_WINDOWS))
 
 
 def _min_bytes(path: str) -> int:
@@ -100,14 +132,21 @@ def _min_bytes(path: str) -> int:
 
 
 def _under(path: str, folders: list[str]) -> bool:
-    return any(path == f or path.startswith(f.rstrip("/") + "/") for f in folders)
+    path = os.path.normcase(path)
+    for folder in folders:
+        folder = os.path.normcase(folder).rstrip(os.sep)
+        if path == folder or path.startswith(folder + os.sep):
+            return True
+    return False
 
 
-def walk(paths: list[Path], ignored: list[str], job: Job | None = None) -> list[tuple[str, int, float]]:
+def walk(paths: list[Path], ignored: list[str], job: Job | None = None, *, scoped: bool = False) -> list[tuple[str, int, float]]:
     """(ruta, tamaño, mtime) de cada archivo de audio candidato."""
     out = []
     seen_dirs = 0
     for root in paths:
+        if scoped and (root.is_symlink() or not root.is_dir()):
+            continue
         if root.is_file():
             try:
                 st = root.stat()
@@ -129,6 +168,8 @@ def walk(paths: list[Path], ignored: list[str], job: Job | None = None) -> list[
                 if f.startswith("._") or os.path.splitext(f)[1].lower() not in EXTS:
                     continue
                 p = os.path.join(dp, f)
+                if scoped and os.path.islink(p):
+                    continue
                 try:
                     st = os.stat(p)
                 except OSError:
@@ -218,6 +259,16 @@ def fix_local_dates(c) -> int:
     return n
 
 
+def _find_track(c, path: str) -> int | None:
+    """Id del tema que ya tiene esta ruta (cualquier origen), sea cual sea la normalización con la que se guardó."""
+    nfc = _n(path)
+    r = c.execute(
+        "SELECT id FROM tracks WHERE path IN (?,?,?) ORDER BY id LIMIT 1",
+        (path, nfc, unicodedata.normalize("NFD", nfc)),
+    ).fetchone()
+    return r[0] if r else None
+
+
 def _insert_local(c, path: str, duration: float | None) -> int:
     """Alta inmediata con lo que dice el nombre del archivo; tags, carátula, BPM y tono los completa el análisis de fondo."""
     stem = Path(path).stem
@@ -229,6 +280,10 @@ def _insert_local(c, path: str, duration: float | None) -> int:
             if left and right.strip():
                 artist, title = left, right.strip()
             break
+    # Dentro de la misma transacción de escritura: si otro camino ya dio de alta esta ruta, se reutiliza esa fila.
+    existing = _find_track(c, path)
+    if existing is not None:
+        return existing
     cur = c.execute(
         "INSERT INTO tracks(path, title, artist, duration, filetype, source, date_added) VALUES (?,?,?,?,?, 'local', ?)",
         (path, title, artist, duration, Path(path).suffix.lower().lstrip("."), file_date(path)),
@@ -249,13 +304,36 @@ def _has_user_data(c, tid: int) -> bool:
 
 
 # ---------------------------------------------------------------- búsqueda
-def run(job: Job, paths: list[str] | None = None) -> dict:
-    """Busca en todo (paths=None) o solo en lo que el usuario arrastró / eligió."""
-    explicit = paths is not None
+_scan_lock = threading.Lock()    # una sola búsqueda a la vez: cada una arma su lista de temas conocidos al empezar
+_start_lock = threading.Lock()   # hace atómico "¿ya hay una de esta carpeta? si no, arrancar"
+
+
+def run(job: Job, paths: list[str] | None = None, *, folder: Path | None = None) -> dict:
+    """Búsqueda global, importación manual (paths) o búsqueda automática en una carpeta.
+
+    Se ejecutan de a una: si hay otra en curso, esta espera su turno (y se puede cancelar mientras espera)."""
+    if not _scan_lock.acquire(blocking=False):
+        job.update(message="En espera de otra búsqueda…")
+        while not _scan_lock.acquire(timeout=0.2):
+            if job.cancelled:
+                return {"archivos": 0, "nuevos": 0, "movidos": 0, "copias": 0, "samples": 0, "errores": 0, "cancelado": True}
+    try:
+        return _run(job, paths, folder=folder)
+    finally:
+        _scan_lock.release()
+
+
+def _run(job: Job, paths: list[str] | None = None, *, folder: Path | None = None) -> dict:
+    scoped = folder is not None
+    explicit = paths is not None and not scoped
+    global_scan = not explicit and not scoped
+    res = {"archivos": 0, "nuevos": 0, "movidos": 0, "copias": 0, "samples": 0, "errores": 0}
     reset_online_cache()
     with db.conn() as c:
         init(c)
         ignored = [r[0] for r in c.execute("SELECT path FROM ignored_folders")]
+        if folder is not None and (_under(_n(str(folder)), ignored) or _skip_dir(folder.name) or not folder.is_dir()):
+            return res
         if explicit:  # lo que se trae a mano deja de estar ignorado
             for p in paths:
                 np_ = _n(str(Path(p).expanduser()))
@@ -269,14 +347,18 @@ def run(job: Job, paths: list[str] | None = None) -> dict:
     for t in tracks:
         by_name.setdefault(_key(os.path.basename(t["path"])), []).append((t["id"], t["duration"], t["path"], t["source"]))
 
-    targets = [Path(p).expanduser() for p in paths] if explicit else roots()
-    first_time = not explicit and not cache
-    job.update(0.02, "Recorriendo tus carpetas y discos…" + (" La primera búsqueda tarda unos minutos; después, segundos." if first_time else ""))
-    files = walk(targets, [] if explicit else ignored, job)
+    if folder is not None:
+        targets = [folder]
+        job.update(0.02, "Actualizando carpeta…")
+    else:
+        targets = [Path(p).expanduser() for p in paths] if paths is not None else roots()
+        first_time = global_scan and not cache
+        job.update(0.02, "Recorriendo tus carpetas y discos…" + (" La primera búsqueda tarda unos minutos; después, segundos." if first_time else ""))
+    files = walk(targets, [] if explicit else ignored, job, scoped=scoped)
     min_s = DROP_MIN_SECONDS if explicit else MIN_SECONDS
     cand = [(p, s, m) for p, s, m in files if p not in known and (explicit or s >= _min_bytes(p))]
 
-    res = {"archivos": len(files), "nuevos": 0, "movidos": 0, "copias": 0, "samples": 0, "errores": 0}
+    res["archivos"] = len(files)
     new_ids: list[int] = []
     # si el nombre coincide con un tema que ya conocemos no hace falta abrir el archivo
     durs = _durations([x for x in cand if _key(os.path.basename(x[0])) not in by_name], cache, job, 0.35, 0.45)
@@ -308,11 +390,17 @@ def run(job: Job, paths: list[str] | None = None) -> dict:
             moved = next((m for m in same if m[3] == "local" and not os.path.exists(m[2])), None)
             if moved:
                 c.execute("UPDATE tracks SET path=? WHERE id=?", (p, moved[0]))
+                c.execute("DELETE FROM found_files WHERE path=?", (_n(moved[2]),))  # la fila de la ruta vieja
                 known[p] = moved[0]
                 cache_rows.append((p, size, mtime, dur, "track", moved[0])); res["movidos"] += 1
                 continue
             if same and (not explicit or any(m[3] != "local" for m in same)):  # ya es de un programa (rekordbox, Traktor…)
                 cache_rows.append((p, size, mtime, dur, "copy", same[0][0])); res["copias"] += 1
+                continue
+            tid = _find_track(c, p)
+            if tid is not None:  # la ruta ya tiene tema (p. ej. alta de otro camino): se reutiliza, no se duplica
+                known[p] = tid
+                cache_rows.append((p, size, mtime, dur, "manual" if explicit else "track", tid))
                 continue
             try:
                 tid = _insert_local(c, p, dur)
@@ -324,7 +412,15 @@ def run(job: Job, paths: list[str] | None = None) -> dict:
             new_ids.append(tid)
             cache_rows.append((p, size, mtime, dur, "manual" if explicit else "track", tid)); res["nuevos"] += 1
         c.executemany("INSERT OR REPLACE INTO found_files(path, size, mtime, duration, state, ref_id) VALUES (?,?,?,?,?,?)", cache_rows)
-        if not explicit and not job.cancelled:
+        if scoped and not job.cancelled:
+            # filas de la búsqueda cuyo archivo ya no está en esta carpeta (lo movieron o lo borraron). Es solo caché:
+            # no se toca ningún tema, ni sus etiquetas, cues o cajas.
+            walked = {p for p, _, _ in files}
+            pre = _n(str(folder)).rstrip("/") + "/"
+            gone = [(r[0],) for r in c.execute("SELECT path FROM found_files WHERE substr(path,1,?)=?", (len(pre), pre))
+                    if r[0] not in walked and not os.path.exists(r[0])]
+            c.executemany("DELETE FROM found_files WHERE path=?", gone)
+        if global_scan and not job.cancelled:
             # lo que trajo una búsqueda anterior y ya no pasa las reglas (p. ej. una carpeta de samples) sale,
             # salvo que tenga datos tuyos. Lo que trajiste a mano ("manual") nunca se toca.
             walked = {p for p, _, _ in files}
@@ -335,33 +431,41 @@ def run(job: Job, paths: list[str] | None = None) -> dict:
                     c.execute("DELETE FROM tracks WHERE id=?", (r["id"],))
                     c.execute("DELETE FROM found_files WHERE path=?", (r["path"],))
                     res["quitados"] = res.get("quitados", 0) + 1
-        fix_local_dates(c)
-        summary = {**res, "fecha": datetime.now().isoformat(timespec="seconds"), "donde": [str(t) for t in targets] if explicit else [str(r) for r in targets]}
-        if not explicit:
+        if not scoped:
+            fix_local_dates(c)
+        if global_scan:
+            summary = {**res, "fecha": datetime.now().isoformat(timespec="seconds"), "donde": [str(t) for t in targets]}
             db.set_meta(c, "discover_last", json.dumps(summary))
 
     n = res["nuevos"]
+    if folder is not None:
+        name = folder.name or str(folder)
+        if n:
+            res["mensaje"] = f"{n} {'tema nuevo' if n == 1 else 'temas nuevos'} en {name}"
+        if res["movidos"]:
+            moved = res["movidos"]
+            message = f"{moved} {'tema movido' if moved == 1 else 'temas movidos'} a {name}"
+            res["mensaje"] = f"{res['mensaje']} · {message}" if n else message
+        return res
     res["mensaje"] = (
         f"{n} {'tema nuevo' if n == 1 else 'temas nuevos'} fuera de rekordbox" if n else "No hay música nueva fuera de rekordbox"
     ) + (f" · {res['movidos']} cambiaron de carpeta" if res["movidos"] else "")
     return res
 
 
-def analyze_folder(folder: str) -> Job:
-    """Analiza (cuando el usuario lo pide) los temas de una carpeta que todavía no se analizaron."""
-    from . import analysis
-    from .api_helpers import is_online
-
-    folder = _n(folder.rstrip("/"))
-    with db.conn() as c:
-        todo = [r[0] for r in c.execute(
-            "SELECT path FROM tracks WHERE source='local' AND analyzed IS NULL AND hidden=0 AND (path LIKE ? || '/%')", (folder,))]
-    todo = [p for p in todo if is_online(p)]
-    name = os.path.basename(folder) or folder
-    return analysis.enqueue(todo, f"Analizando {name}")
+_folder_jobs: dict[str, Job] = {}
 
 
-def start(paths: list[str] | None = None) -> Job:
+def start(paths: list[str] | None = None, *, folder: Path | None = None) -> Job:
+    if folder is not None:
+        # tipo propio: no frena ni se confunde con la búsqueda global. Si hay una búsqueda corriendo ya cubre la carpeta.
+        with _start_lock:
+            busy = jobs.running("discover") or _folder_jobs.get(str(folder))
+            if busy and busy.status == "running":
+                return busy
+            job = jobs.start("folder", f"Actualizando {folder.name or folder}", lambda j: run(j, folder=folder), reuse_running=False)
+            _folder_jobs[str(folder)] = job
+            return job
     if paths:
         return jobs.start("discover", "Trayendo a Batea", lambda j: run(j, paths))
     return jobs.start("discover", "Buscando música nueva", lambda j: run(j))
@@ -371,15 +475,18 @@ def start(paths: list[str] | None = None) -> Job:
 def folders(c) -> dict:
     init(c)
     rows = c.execute(
-        """SELECT t.path, t.analyzed, (t.rating>0 OR t.energy IS NOT NULL OR t.reviewed IS NOT NULL) AS touched
+        """SELECT t.id, t.path, t.analyzed
            FROM tracks t WHERE t.source='local' AND t.hidden=0 AND t.path IS NOT NULL"""
     ).fetchall()
     groups: dict[str, dict] = {}
     for r in rows:
         d = os.path.dirname(r["path"])
-        g = groups.setdefault(d, {"folder": d, "count": 0, "analyzed": 0, "offline": 0})
+        g = groups.setdefault(d, {"folder": d, "count": 0, "analyzed": 0, "offline": 0, "pending_ids": []})
         g["count"] += 1
-        g["analyzed"] += 1 if r["analyzed"] else 0
+        if r["analyzed"]:
+            g["analyzed"] += 1
+        else:
+            g["pending_ids"].append(r["id"])
     for g in groups.values():
         g["offline"] = 0 if os.path.isdir(g["folder"]) else g["count"]
     copies = c.execute("SELECT COUNT(*) FROM found_files WHERE state='copy'").fetchone()[0]

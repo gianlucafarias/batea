@@ -1,7 +1,9 @@
 import { ArtistLinks } from './Artist'
+import { TagChip } from './TagChip'
+import { SourceBadges } from './SourceBadges'
+import { QualityBadge } from './Quality'
 import { api } from '../api'
 import { AnalysisBadge } from './Analysis'
-import { SourceBadges } from './SourceBadges'
 import { openTrackMenu } from './TrackMenu'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -12,11 +14,11 @@ import { EnergyMeter, KeyBadge, Sleeve, Stars } from './bits'
 import { IconPause, IconPlay } from './icons'
 import { useFluidHover } from '../lib/fluidHover'
 
-export type SortKey = 'position' | 'title' | 'artist' | 'bpm' | 'key' | 'energy' | 'rating' | 'date_added' | 'intro_bars' | 'play_count' | 'duration'
+export type SortKey = 'position' | 'title' | 'artist' | 'bpm' | 'key' | 'energy' | 'rating' | 'date_added' | 'intro_bars' | 'play_count' | 'duration' | 'quality'
 
 const COLS: { key: SortKey | null; label: string }[] = [
   { key: 'position', label: '#' }, { key: null, label: '' }, { key: 'title', label: 'Tema' }, { key: 'artist', label: 'Artista' },
-  { key: 'bpm', label: 'BPM' }, { key: 'key', label: 'Tono' }, { key: 'energy', label: 'Energía' }, { key: 'rating', label: 'Puntaje' }, { key: null, label: 'Programa' },
+  { key: 'bpm', label: 'BPM' }, { key: 'key', label: 'Tono' }, { key: 'energy', label: 'Energía' }, { key: 'rating', label: 'Puntaje' }, { key: null, label: 'Programa' }, { key: 'quality', label: 'Calidad' },
   { key: null, label: 'Etiquetas' }, { key: 'intro_bars', label: 'In/Out' }, { key: 'date_added', label: 'Agregado' }, { key: 'duration', label: 'Duración' },
 ]
 
@@ -40,7 +42,7 @@ export function sortTracks(tracks: Track[], key: SortKey, dir: 1 | -1): Track[] 
 /** Devuelve true si el click fue de selección múltiple (⌘ / ⇧) y no debe abrir la ficha. */
 export type PickFn = (t: Track, index: number, e: React.MouseEvent) => boolean
 
-const ROW = 40
+const ROW = 46
 
 /** `onReorder` activa el arrastre para reordenar: recibe los ids de los temas en el orden nuevo. */
 export function ListView({ tracks, sort, onSort, multi, onPick, onReorder }: { tracks: Track[]; sort: [SortKey, 1 | -1]; onSort: (s: [SortKey, 1 | -1]) => void; multi?: Set<number>; onPick?: PickFn; onReorder?: (ids: number[]) => void }) {
@@ -135,6 +137,7 @@ export function ListView({ tracks, sort, onSort, multi, onPick, onReorder }: { t
     <div className="list" ref={ref}>
       <div className="lrow head">
         {COLS.map((c, i) => (
+          !c.key && !c.label ? <span key={i} /> :
           <button key={i} className={sort[0] === c.key ? 'on' : ''} disabled={!c.key} onClick={() => c.key && onSort([c.key, sort[0] === c.key ? (sort[1] === 1 ? -1 : 1) : (c.key === 'title' || c.key === 'artist' || c.key === 'position' ? 1 : -1)])}>
             {c.label}{sort[0] === c.key && c.key !== 'position' ? (sort[1] === 1 ? ' ↑' : ' ↓') : ''}
           </button>
@@ -160,26 +163,31 @@ export function ListView({ tracks, sort, onSort, multi, onPick, onReorder }: { t
               onContextMenu={(e) => openTrackMenu(e, t, tracks, multi)}
             >
               <button className={`pbtn${isCur ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); play(t) }} disabled={!t.online} title={t.online ? 'Escuchar' : 'Offline'} aria-label={isCur && playing ? 'Pausar' : t.online ? 'Escuchar' : 'Archivo no disponible'}>
-                {isCur && playing ? <IconPause size={12} /> : t.online ? <IconPlay size={12} /> : <span className="num faint" style={{ fontSize: 10 }}>{row.index + 1}</span>}
+                <span className="rn num">{row.index + 1}</span><span className="pi">{isCur && playing ? <IconPause size={12} /> : <IconPlay size={12} />}</span>
               </button>
               <div className="thumb"><Sleeve id={t.id} title={t.title} trackKey={t.key} hasArt={t.has_art} size="s" px={32} /></div>
               <div className="cell t tcell" title={t.unanalyzed ? 'Sin analizar' : undefined}>
                 <span className="ellipsis">{cleanTitle(t.title)}</span><AnalysisBadge t={t} />
               </div>
-              <div className="cell muted"><ArtistLinks artist={t.artist} /></div>
+              <div className="cell lartist"><ArtistLinks artist={t.artist} /></div>
               <div className="cell num">{fmtBpm(t.bpm)}</div>
               <div><KeyBadge k={t.key} est={!!t.key_est} /></div>
               <div><EnergyMeter value={t.energy} auto={!t.energy_user} /></div>
               <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}><Stars value={t.rating} onChange={(v) => rate(t.id, v)} /></div>
               <div className="lsources"><SourceBadges sources={t.sources} /></div>
+              <div><QualityBadge value={t.quality} full={t.quality_full} /></div>
               <div className="mini-tags">
-                {t.tags.slice(0, 4).map((id) => {
-                  const tg = tagById.get(id)
-                  return tg ? <span key={id}>{tg.name}</span> : null
-                })}
+                {(() => {
+                  const shown = t.tags.slice(0, 1).map((id) => tagById.get(id)).filter((x): x is NonNullable<typeof x> => !!x)
+                  const rest = t.tags.slice(1).map((id) => tagById.get(id)?.name).filter(Boolean)
+                  return <>
+                    {shown.map((tg) => <TagChip key={tg.id} name={tg.name} color={tg.color} />)}
+                    {rest.length > 0 && <span className="tagchip ro more" title={rest.join(', ')}>+{rest.length}</span>}
+                  </>
+                })()}
               </div>
-              <div className="cell num muted">{t.intro_bars ?? '–'}/{t.outro_bars ?? '–'}</div>
-              <div className="cell num muted">{fmtDate(t.date_added)}</div>
+              <div className="cell num lmuted">{t.intro_bars ?? '–'}/{t.outro_bars ?? '–'}</div>
+              <div className="cell num lmuted">{fmtDate(t.date_added)}</div>
               <div className="cell num muted">{fmtTime(t.duration)}</div>
             </div>
           )

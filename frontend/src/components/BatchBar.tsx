@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { TagChip } from './TagChip'
 import { api } from '../api'
 import { useApp } from '../store'
 import type { Track } from '../types'
@@ -8,8 +9,10 @@ import { IconCheck, IconMix, IconTag, IconX } from './icons'
 
 /** Barra flotante para aplicar etiquetas, energía, puntaje o caja a varios temas a la vez. */
 export function BatchBar({ tracks, onClear }: { tracks: Track[]; onClear: () => void }) {
-  const { tags, crates, loadMeta, bump, toast, openTagger, openMix, openMixPicker, askText, analyzeTracks } = useApp()
-  const toAnalyze = useMemo(() => tracks.filter((t) => t.online && (t.unanalyzed === 'pending' || t.unanalyzed === 'error')).map((t) => t.id), [tracks])
+  const { tags, crates, loadMeta, bump, toast, openTagger, openMix, openMixPicker, askText, analyzeTracks, listenQuality } = useApp()
+  const online = useMemo(() => tracks.filter((t) => t.online), [tracks])
+  const qualityIds = useMemo(() => online.map((t) => t.id), [online])
+  const toAnalyze = useMemo(() => online.filter((t) => t.source === 'local' && (t.unanalyzed === 'pending' || t.unanalyzed === 'error')).map((t) => t.id), [online])
   const [pop, setPop] = useState<'tags' | 'energy' | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const ids = useMemo(() => tracks.map((t) => t.id), [tracks])
@@ -23,7 +26,7 @@ export function BatchBar({ tracks, onClear }: { tracks: Track[]; onClear: () => 
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const st = useApp.getState()
-      if (e.key.toLowerCase() !== 'm' || e.metaKey || e.ctrlKey || e.altKey || e.repeat || st.mix || st.mixPicker != null) return
+      if (e.key.toLowerCase() !== 'm' || e.metaKey || e.ctrlKey || e.altKey || e.repeat || st.mix || st.setView != null || st.mixPicker != null || st.analyzePrompt) return
       e.preventDefault(); e.stopPropagation()
       if (ids.length === 2) st.openMix(ids[0], ids[1]); else st.openMixPicker(ids[0])
     }
@@ -58,11 +61,9 @@ export function BatchBar({ tracks, onClear }: { tracks: Track[]; onClear: () => 
                     const have = tracks.filter((x) => x.tags.includes(t.id)).length
                     const all = have === n
                     return (
-                      <button key={t.id} className={`chip${all ? ' on' : have ? ' auto on' : ''}`} style={{ ['--c' as string]: t.color ?? undefined }}
-                        title={all ? 'Todos la tienen · click para quitarla' : have ? `${have} de ${n} la tienen · click para ponérsela a todos` : 'Click para ponérsela a todos'}
-                        onClick={async () => { await api.assignTag(ids, t.id, !all); await after(all ? `“${t.name}” quitada de ${n} temas` : `“${t.name}” en ${n} temas`) }}>
-                        <span className="dot" style={{ background: t.color ?? 'var(--muted)' }} />{t.name}{have && !all ? <span className="faint num" style={{ fontSize: 10 }}>{have}</span> : null}
-                      </button>
+                      <TagChip key={t.id} name={t.name} color={t.color} on={!!have} auto={!all && !!have} count={have && !all ? have : undefined}
+                        title={all ? 'Todos la tienen. Click para quitarla' : have ? `${have} de ${n} la tienen. Click para ponérsela a todos` : 'Click para ponérsela a todos'}
+                        onClick={async () => { await api.assignTag(ids, t.id, !all); await after(all ? `“${t.name}” quitada de ${n} temas` : `“${t.name}” en ${n} temas`) }} />
                     )
                   })}
                 </div>
@@ -110,13 +111,17 @@ export function BatchBar({ tracks, onClear }: { tracks: Track[]; onClear: () => 
 
       <span className="sep" />
       {toAnalyze.length > 0 && (
-        <button className="btn sm" title="Calcula BPM, tono, energía, intro y outro, de a un tema por vez" onClick={() => analyzeTracks(toAnalyze)}>
+        <button className="btn sm" onClick={() => analyzeTracks(toAnalyze, qualityIds)}>
           Analizar {toAnalyze.length}
         </button>
       )}
-      <button className="btn sm" onClick={() => openTagger(tracks, `${n} seleccionados`)} title="Escuchar y etiquetar estos temas uno por uno">Etiquetar en tanda</button>
+      {qualityIds.length > 0 && (
+        <button className="btn sm" title="Nota de calidad para el club"
+          onClick={() => listenQuality(qualityIds)}>Calidad</button>
+      )}
+      <button className="btn sm" onClick={() => openTagger(tracks, `${n} seleccionados`)} title="Etiquetar uno por uno">Etiquetar en tanda</button>
       {n === 2 && <button className="btn sm" title="Probar mezcla (M)" onClick={() => openMix(ids[0], ids[1])}><IconMix size={13} /> Probar mezcla</button>}
-      {n === 1 && <button className="btn sm" title="Probar mezcla (M)" onClick={() => openMixPicker(ids[0])}><IconMix size={13} /> Probar mezcla con…</button>}
+      {n === 1 && <button className="btn sm" title="Probar mezcla (M)" onClick={() => openMixPicker(ids[0])}><IconMix size={13} /> Probar mezcla</button>}
       <button className="btn sm ghost" title="Marcar como revisados (salen de Sin clasificar)" onClick={async () => { await api.batch(ids, { reviewed: true }); await after(`${n} marcados como revisados`) }}><IconCheck size={13} /></button>
       <button className="btn sm ghost icon" onClick={onClear} title="Quitar selección (Esc)"><IconX size={13} /></button>
     </div>

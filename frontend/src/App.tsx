@@ -1,4 +1,6 @@
 import { SessionsStats } from './components/SessionsStats'
+import { ViewBoundary } from './components/ViewBoundary'
+import { dialogOpen } from './lib/useDialog'
 import { SettingsDialog } from './components/Settings'
 import { useCallback, useEffect, useState } from 'react'
 import { CrateView } from './components/CrateView'
@@ -6,12 +8,13 @@ import { Home } from './components/Home'
 import { Inbox } from './components/Inbox'
 import { MapScreen } from './components/MapScreen'
 import { MixLab } from './components/MixLab'
+import { SetHost } from './components/set/SetView'
 import { MixPickerHost } from './components/MixPicker'
+import { AnalyzeDialog } from './components/AnalyzeDialog'
 import { Tagger } from './components/Tagger'
 import { UniverseEditor } from './components/Universe'
 import { ExportDialog, Player, PromptModal, Toasts } from './components/Overlays'
 import { CueEditor } from './components/CueEditor'
-import { UpdateCard } from './components/UpdateCard'
 import { PopMenu } from './components/ContextMenu'
 import { EditTrackDialog, TrackMenu } from './components/TrackMenu'
 import { Sidebar } from './components/Sidebar'
@@ -110,7 +113,7 @@ export default function App() {
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const st = useApp.getState()
-      if (st.mix || st.mixPicker != null) return   // el laboratorio y el selector de mezcla manejan su propio teclado
+      if (st.mix || st.setView != null || st.mixPicker != null || st.analyzePrompt || dialogOpen()) return
       if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && st.view !== 'tagger' && st.selectedId != null) {
         e.preventDefault()
         st.openMixPicker(st.selectedId)
@@ -145,31 +148,36 @@ export default function App() {
     <div className="app">
       <Sidebar />
       <main className="main" data-tour="tracks">
+        <ViewBoundary key={view} onHome={() => useApp.getState().go('home')}>
         {view === 'home' && <Home />}
         {view === 'crate' && <CrateView />}
         {view === 'map' && <MapScreen />}
         {view === 'inbox' && <Inbox />}
         {view === 'tagger' && <Tagger />}
         {view === 'sessions' && <SessionsStats />}
+        </ViewBoundary>
       </main>
       <div className="panel-slot">
-        {panelId != null && <div className={`tpanel-anim${panelClosing ? ' closing' : ''}`}><TrackPanel id={panelId} /></div>}
+        {panelId != null && <div className={`tpanel-anim${panelClosing ? ' closing' : ''}`}>
+          <ViewBoundary key={panelId} onHome={() => { useApp.getState().select(null); useApp.getState().go('home') }}><TrackPanel id={panelId} /></ViewBoundary>
+        </div>}
       </div>
       <div className="player-slot"><Player /></div>
       <ExportDialog />
       <SettingsDialog />
       <UniverseEditor />
+      <SetHost />
       <MixLab />
       <MixPickerHost />
       <PromptModal />
+      <AnalyzeDialog />
       <TrackMenu />
       <PopMenu />
       <CueEditor />
-      <UpdateCard />
       <EditTrackDialog />
       <Tour />
       <Toasts />
-      {dragging && <div className="drop-ov"><div><h2>Soltá para traer a Batea</h2><div className="muted">Temas sueltos o carpetas enteras. Batea reconoce los temas que ya están en la librería.</div></div></div>}
+      {dragging && <div className="drop-ov"><div><h2>Soltá para traer a Batea</h2><div className="muted">Temas sueltos o carpetas enteras.</div></div></div>}
     </div>
   )
 }

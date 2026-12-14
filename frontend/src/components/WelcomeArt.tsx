@@ -48,8 +48,8 @@ function MiniCrate({ name, kind, label, ids, tilt }: { name: string; kind: strin
 export function ArtCrates() {
   return (
     <div className="wl-crates">
-      <div style={{ transform: 'translateY(10px)' }}><MiniCrate name="Peak time" kind="playlist" label="148 discos" ids={[101, 102, 104]} tilt="-1.6deg" /></div>
-      <div style={{ transform: 'translateY(-8px)' }}><MiniCrate name="Para el sábado" kind="user" label="32 discos" ids={[103, 105, 106]} tilt="1.2deg" /></div>
+      <div style={{ transform: 'translateY(10px)' }}><MiniCrate name="Peak time" kind="playlist" label="148 temas" ids={[101, 102, 104]} tilt="-1.6deg" /></div>
+      <div style={{ transform: 'translateY(-8px)' }}><MiniCrate name="Para el sábado" kind="user" label="32 temas" ids={[103, 105, 106]} tilt="1.2deg" /></div>
       <div className="wl-filters">
         <Chip on tone={keyColor('8A')}>8A</Chip><Chip>120 – 128 BPM</Chip><Chip>Energía 7+</Chip><Chip>sin mashup</Chip>
       </div>

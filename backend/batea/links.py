@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import subprocess
 import sys
 import threading
 import time
@@ -25,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config
+from . import config, plataforma
 
 APP_FILE = config.APP_DIR / "app.json"
 
@@ -33,7 +32,7 @@ APP_FILE = config.APP_DIR / "app.json"
 def _app_bundle() -> Path:
     from . import runtime
 
-    return runtime.bundle_root() or Path.home() / "Applications" / "Batea.app"
+    return runtime.bundle_root() or plataforma.bundle_defecto()
 
 
 APP_BUNDLE = _app_bundle()
@@ -112,14 +111,14 @@ def publish(port: int) -> None:
     _token = secrets.token_urlsafe(24)
     config.APP_DIR.mkdir(parents=True, exist_ok=True)
     tmp = APP_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"port": port, "token": _token, "pid": os.getpid()}))
+    tmp.write_text(json.dumps({"port": port, "token": _token, "pid": os.getpid()}), encoding="utf-8")
     os.chmod(tmp, 0o600)
-    tmp.replace(APP_FILE)
+    plataforma.reemplazar(tmp, APP_FILE)
 
 
 def unpublish() -> None:
     try:
-        if json.loads(APP_FILE.read_text()).get("pid") == os.getpid():
+        if json.loads(APP_FILE.read_text(encoding="utf-8")).get("pid") == os.getpid():
             APP_FILE.unlink()
     except (OSError, ValueError):
         pass
@@ -127,19 +126,13 @@ def unpublish() -> None:
 
 # ------------------------------------------------------------------ lado de afuera (abridor, MCP)
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+    return plataforma.pid_vivo(pid)
 
 
 def running() -> dict | None:
     """{"port", "token", "pid"} de la Batea abierta, o None si no hay ninguna."""
     try:
-        info = json.loads(APP_FILE.read_text())
+        info = json.loads(APP_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(info, dict) or not info.get("port") or not _alive(int(info.get("pid", 0))):
@@ -166,7 +159,7 @@ def send(url: str, launch: bool = True, wait: float = 45) -> str:
             return "cerrada"
         if not APP_BUNDLE.exists():
             raise RuntimeError(f"No encuentro {APP_BUNDLE}")
-        subprocess.Popen(["/usr/bin/open", str(APP_BUNDLE)])
+        plataforma.abrir_app(APP_BUNDLE)
         t0 = time.time()
         while time.time() - t0 < wait:
             time.sleep(0.5)
@@ -190,8 +183,8 @@ def send(url: str, launch: bool = True, wait: float = 45) -> str:
 
 def _log(msg: str) -> None:
     try:
-        log = Path.home() / "Library" / "Logs" / "Batea.log"
-        with log.open("a") as f:
+        log = plataforma.carpeta_logs() / "Batea.log"
+        with log.open("a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} links: {msg}\n")
     except OSError:
         pass

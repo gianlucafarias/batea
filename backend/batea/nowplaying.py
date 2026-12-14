@@ -13,10 +13,8 @@ Nunca se toca nada de los programas. Para rekordbox hay dos pistas:
 from __future__ import annotations
 
 import os
-import shutil
 import sqlite3
 import subprocess
-import sys
 import threading
 import importlib
 import re
@@ -24,13 +22,16 @@ import time
 import unicodedata
 from datetime import datetime, timedelta
 
-from . import config, nowplaying_serato, recommend
+from . import config, nowplaying_serato, plataforma, rbsync, recommend
 from .api_helpers import is_online, mark_online, real_path
 from .live_base import LiveReading, PlayRef
 
 LIVE_DIR = config.APP_DIR / "rekordbox-live"
 HISTORY_EVERY = 12.0
 IGNORE_PREFIXES = ("/Applications/", "/System/", "/Library/", str(config.RB_DIR) + "/")
+if plataforma.ES_WINDOWS:   # A VERIFICAR en Windows
+    IGNORE_PREFIXES = ("C:\\Windows\\", "C:\\Program Files\\", "C:\\Program Files (x86)\\", "C:\\ProgramData\\",
+                       str(config.RB_DIR) + "\\")
 
 _lock = threading.Lock()
 _seen: dict[str, float] = {}          # archivo abierto -> cuándo lo vimos por primera vez
@@ -44,7 +45,7 @@ ORDER = ("rekordbox", "serato", "traktor")
 # ------------------------------------------------------------------ rekordbox
 def rekordbox_pid() -> int | None:
     try:
-        out = subprocess.run(["/usr/bin/pgrep", "-x", "rekordbox"], capture_output=True, text=True, timeout=3).stdout
+        out = plataforma.procesos("-x", "rekordbox", programa="rekordbox", capture_output=True, text=True, timeout=3).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
     pids = [int(p) for p in out.split() if p.isdigit()]
@@ -53,15 +54,11 @@ def rekordbox_pid() -> int | None:
 
 def open_audio_files(pid: int) -> list[str]:
     try:
-        out = subprocess.run(["/usr/sbin/lsof", "-n", "-P", "-p", str(pid), "-Fn"],
-                             capture_output=True, text=True, timeout=5).stdout
+        rutas = plataforma.rutas_abiertas([pid])
     except (OSError, subprocess.TimeoutExpired):
         return []
     files = []
-    for line in out.splitlines():
-        if not line.startswith("n/"):
-            continue
-        p = line[1:]
+    for p in rutas:
         if os.path.splitext(p)[1].lower() in config.AUDIO_EXTS and not p.startswith(IGNORE_PREFIXES) and p not in files:
             files.append(p)
     return files
@@ -83,7 +80,7 @@ def _history() -> tuple[list[str], str | None]:
         for n in ("master.db", "master.db-wal", "master.db-shm"):
             s, d = config.RB_DIR / n, LIVE_DIR / n
             if s.exists():
-                shutil.copy2(s, d)
+                rbsync.copiar(s, d)
             elif d.exists():
                 d.unlink()
         from pyrekordbox import MasterDatabase
@@ -292,17 +289,10 @@ def _live_state(c: sqlite3.Connection, reading: LiveReading, limit: int) -> dict
     }
 
 
-_traktor_warned = False
-
-
 def _traktor():
-    global _traktor_warned
     try:
         return importlib.import_module("batea.nowplaying_traktor")
-    except Exception as e:  # noqa: BLE001  (falla al importar: se sigue sin Traktor, pero queda registrado una vez)
-        if not _traktor_warned:
-            _traktor_warned = True
-            print(f"Batea: no se pudo cargar batea.nowplaying_traktor: {type(e).__name__}: {e}", file=sys.stderr)
+    except Exception:  # noqa: BLE001  (todavía no existe o falla al importar: se ignora)
         return None
 
 

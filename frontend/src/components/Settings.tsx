@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { spring, usePresence } from '../lib/motion'
+import { useDialog } from '../lib/useDialog'
 import { useApp, type SettingsTab } from '../store'
 import { AgentsPanel } from './Agents'
 import { AboutPanel } from './About'
@@ -21,18 +22,12 @@ export function SettingsDialog() {
   useEffect(() => {
     if (settings === 'programs') void refreshSources().catch(() => undefined)
   }, [settings, refreshSources])
-
-  useEffect(() => {
-    if (!settings) return
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setSettings(null) }
-    document.addEventListener('keydown', esc)
-    return () => document.removeEventListener('keydown', esc)
-  }, [settings, setSettings])
+  const dialog = useDialog(() => setSettings(null))
 
   if (!tab) return null
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && setSettings(null)}>
-      <div className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-t">
+      <div className="modal settings" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="settings-t">
         <div className="settings-head">
           <h2 id="settings-t">Ajustes</h2>
           <div className="settings-tabs" role="tablist">

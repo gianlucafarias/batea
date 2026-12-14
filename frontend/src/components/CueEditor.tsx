@@ -3,13 +3,16 @@ import { api, type CueDto, type CuesInfo } from '../api'
 import { spring, usePresence } from '../lib/motion'
 import { useApp, usePlayer } from '../store'
 import type { TrackDetail, Waveform } from '../types'
-import { cleanTitle, fmtBpm } from '../util'
+import { cleanTitle } from '../util'
+import { Seg } from '../lib/Seg'
 import { cueColor as colorOf, cueLabel, PADS, rgba as css } from '../lib/cues'
 import { usePreciseAudio } from './cueeditor/engine'
-import { paintPeaks, paintRuler, peakOf } from './cueeditor/paint'
-import { IconPause, IconPlay, IconX } from './icons'
+import { paintRuler } from './cueeditor/paint'
+import { bestSource, cuesOf, draw as drawWave, flatWaveform, useWave2, WaveLayer, type WaveGrid, type WaveSource } from './wave'
+import { IconAlert, IconMore, IconPause, IconPlay, IconX } from './icons'
+import { Glyph, IconKeyboard, IconMagnet, IconUndo, IconZoomIn, IconZoomOut } from './cueeditor/glyphs'
+import { Pill, Stat } from './meta'
 
-const ZOOMS = [0.25, 1, 3, 6, 12, 30, 90] as const
 const MIN_WIN = 0.12, MAX_WIN = 150
 const clampWin = (w: number) => Math.min(MAX_WIN, Math.max(MIN_WIN, w))
 const LOOPS = [1, 2, 4, 8, 16, 32] as const
@@ -81,7 +84,7 @@ function BpmInput({ value, onCommit }: { value: number; onCommit: (v: number) =>
   const [text, setText] = useState(value.toFixed(2))
   useEffect(() => { setText(value.toFixed(2)) }, [value])
   const commit = () => { const v = Number(text.replace(',', '.')); if (Number.isFinite(v) && v >= 40 && v <= 300) onCommit(Math.round(v * 100) / 100); else setText(value.toFixed(2)) }
-  return <input className="input ce-bpm num" inputMode="decimal" value={text} aria-label="BPM de la grilla"
+  return <input className="input bpmin num" inputMode="decimal" value={text} aria-label="BPM de la grilla" title="Escribir un BPM"
     onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur() } }} />
 }
 
@@ -109,6 +112,11 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
   const [quantize, setQuantize] = useState(true)
   const [time, setTime] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<'cues' | 'grid'>('cues')
+  const [padMenu, setPadMenu] = useState(false)
+  const [keysOpen, setKeysOpen] = useState(false)
+  const padMenuRef = useRef<HTMLDivElement>(null)
+  const keysRef = useRef<HTMLDivElement>(null)
   const [gridDraft, setGridDraft] = useState<Grid | null>(null)      // grilla corregida (null = la original del tema)
   const [gridSaved, setGridSaved] = useState<string>('null')
   const [baseGrid, setBaseGrid] = useState<Grid | null>(null)        // la grilla original, de donde se parte al corregir
@@ -120,7 +128,6 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
   const eng = usePreciseAudio(id)
   const { buffer, peaks, playing } = eng
   const dur = buffer?.duration ?? wave?.duration ?? track?.duration ?? 0
-  const gain = useMemo(() => (peaks ? Math.min(20, 0.95 / peakOf(peaks)) : 1), [peaks])
   const grid = useMemo(() => (gridDraft ? gridBeats(gridDraft, dur) : null), [gridDraft, dur])
   const beats = useMemo(() => grid?.beats ?? beatsOf(downbeats, track?.bpm ?? null, dur), [grid, downbeats, track?.bpm, dur])
   const bars = grid?.bars ?? downbeats
@@ -251,17 +258,12 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
       toast(gridDirty ? 'Guardado. Cues y grilla se llevan a rekordbox al exportar con “Llevar cues y grilla”.' : 'Cues guardadas. Se llevan a rekordbox al exportar con “Llevar cues y grilla”.')
     } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
   }, [cues, saved, gridDirty, gridDraft, id, toast])
-  const revert = async () => {
-    if (!window.confirm('¿Volver a las cues de rekordbox? Las que editaste en Batea para este tema se descartan.')) return
-    setBusy(true)
-    try { await api.resetCues(id); await load(); useApp.getState().bumpCues(); toast('Vuelven a verse las cues de rekordbox') } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
-  }
 
   // ---- grilla
   const gridNow = gridDraft ?? baseGrid
   const editGrid = (p: Partial<Grid>) => { if (gridNow) setGridDraft({ ...gridNow, ...p }) }
   const shiftGrid = (ms: number) => { if (gridNow) setGridDraft({ ...gridNow, inizio: Math.round((gridNow.inizio + ms / 1000) * 1000) / 1000 }) }
-  const setOne = () => { if (gridNow) setGridDraft({ ...gridNow, inizio: Math.round(eng.position() * 1000) / 1000, battito: 1 }) }   // "acá cae el 1 de un compás"
+  const setOne = () => { if (gridNow) setGridDraft({ ...gridNow, inizio: Math.round(eng.position() * 1000) / 1000, battito: 1 }) }   // el beat 1 queda en el cabezal
   const requestClose = useCallback(() => {
     if (dirty && !window.confirm('Hay cambios sin guardar. ¿Cerrar igual?')) return
     close(null)
@@ -271,10 +273,15 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest('input, textarea, select')
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); requestClose(); return }
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation()
+        if (padMenu || keysOpen) { setPadMenu(false); setKeysOpen(false) } else requestClose()
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirty) void save(); return }
       if (typing || e.metaKey || e.ctrlKey) return
       if (e.code === 'Space') { e.preventDefault(); toggle() }
+      else if (mode === 'grid' && (/^[1-8]$/.test(e.key) || ['m', '[', ']', 'delete', 'backspace'].includes(e.key.toLowerCase()))) return   // las cues no se ven en Grilla
       else if (/^[1-8]$/.test(e.key)) { e.preventDefault(); pad(Number(e.key) - 1) }
       else if (e.key.toLowerCase() === 'm') { e.preventDefault(); addMemory() }
       else if (e.key === 'Delete' || e.key === 'Backspace') { if (sel != null) { e.preventDefault(); remove(sel) } }
@@ -292,10 +299,30 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [addMemory, beatLen, dirty, eng, moveCue, pad, remove, requestClose, save, seek, sel, selCue, toggle])
+  }, [addMemory, beatLen, dirty, eng, keysOpen, mode, moveCue, pad, padMenu, remove, requestClose, save, seek, sel, selCue, toggle])
 
-  // ---- dibujo
-  const draw = useCallback((cv: HTMLCanvasElement | null, t0: number, t1: number, big: boolean) => {
+  // los menús se cierran al tocar fuera
+  useEffect(() => {
+    if (!padMenu && !keysOpen) return
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!padMenuRef.current?.contains(t)) setPadMenu(false)
+      if (!keysRef.current?.contains(t)) setKeysOpen(false)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [padMenu, keysOpen])
+
+  // ---- dibujo: la onda sale de una capa guardada; por cuadro solo se repintan el cabezal, las cues y lo que falta sonar
+  const [detailLayer] = useState(() => new WaveLayer())
+  const [overviewLayer] = useState(() => new WaveLayer())
+  const w2 = useWave2(id)
+  const flat = useMemo(() => (dur ? flatWaveform(dur) : undefined), [dur])
+  const src = useMemo<WaveSource | null>(() => bestSource(wave, w2, peaks, buffer, flat), [wave, w2, peaks, buffer, flat])
+  const marks = useMemo(() => cuesOf(cues, { sel, loopSlot }), [cues, sel, loopSlot])
+  const detailGrid = useMemo<WaveGrid | null>(() => (bars.length > 1 ? { bars, beats, mode: 'full', strong: mode === 'grid' } : null), [bars, beats, mode])
+  const overviewGrid = useMemo<WaveGrid | null>(() => (bars.length > 1 ? { bars, mode: 'phrases' } : null), [bars])
+  const paint = useCallback((cv: HTMLCanvasElement | null, t0: number, t1: number, big: boolean) => {
     if (!cv) return
     const dpr = window.devicePixelRatio || 1
     const w = cv.clientWidth, h = cv.clientHeight
@@ -304,61 +331,23 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
     const ctx = cv.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    const x = (t: number) => ((t - t0) / (t1 - t0)) * w
-    const mid = h / 2
-    const sampleRes = big && buffer && (peaks || (t1 - t0) * buffer.sampleRate / w < 2000)
-    if (sampleRes && buffer) {
-      paintPeaks(ctx, w, h, t0, t1 - t0, buffer, peaks, gain, wave)             // a nivel de muestra
-    } else if (wave && dur) {
-      const n = wave.h.length
-      for (let px = 0; px < w; px++) {
-        const t = t0 + (px / w) * (t1 - t0)
-        if (t < 0 || t > dur) continue
-        const i = Math.min(n - 1, Math.floor((t / dur) * n))
-        const amp = (wave.h[i] / 255) * (mid - 2)
-        const lo = wave.low[i] / 255, mi = (wave.mid[i] / 255) * 1.35, hi = (wave.high[i] / 255) * 1.9
-        const s = lo + mi + hi + 1e-6
-        ctx.fillStyle = `rgb(${((255 * lo + 233 * mi + 125 * hi) / s) | 0}, ${((90 * lo + 223 * mi + 211 * hi) / s) | 0}, ${((31 * lo + 198 * mi + 252 * hi) / s) | 0})`
-        ctx.fillRect(px, mid - amp, 1, Math.max(1, amp * 2))
-      }
-    }
-    if (big) {                                                   // líneas de beat (y de compás, más marcadas)
-      const bar = new Set(bars.map((d) => Math.round(d * 1000)))
-      for (const b of beats) {
-        if (b < t0 || b > t1) continue
-        ctx.fillStyle = bar.has(Math.round(b * 1000)) ? 'rgba(236,230,220,0.5)' : 'rgba(236,230,220,0.25)'
-        ctx.fillRect(Math.round(x(b)), 0, 1, h)
-      }
-      paintRuler(ctx, w, h, t0, t1 - t0)
-    }
-    cues.forEach((q, i) => {
-      const c = colorOf(q), a = q.start_ms / 1000, b = q.end_ms != null ? q.end_ms / 1000 : null
-      if (b != null && b > t0 && a < t1) { ctx.fillStyle = css(c, q.slot != null && q.slot === loopSlot ? 0.42 : 0.18); ctx.fillRect(x(a), 0, x(b) - x(a), h) }
-      if (a < t0 - 1 || a > t1 + 1) return
-      ctx.fillStyle = css(c, i === sel ? 1 : 0.9)
-      ctx.fillRect(Math.round(x(a)) - (i === sel ? 1 : 0), 0, i === sel ? 3 : 2, h)
-      if (big) {
-        const label = cueLabel(q)
-        ctx.font = '700 11px ui-monospace, Menlo, monospace'
-        const tw = ctx.measureText(label).width + 10
-        ctx.fillRect(Math.round(x(a)), 0, tw, 16)
-        ctx.fillStyle = '#0e0d0c'
-        ctx.fillText(label, Math.round(x(a)) + 5, 12)
-      }
+    if (!src) return
+    drawWave(ctx, {
+      src, t0, t1, w, h, dpr, layer: big ? detailLayer : overviewLayer, scroll: big, smooth: !big, played: time, head: time,
+      grid: big ? detailGrid : overviewGrid, cues: marks,
+      extras: big ? (c) => paintRuler(c, w, h, t0, t1 - t0) : undefined,
     })
     if (!big) {                                                  // en la vista general: qué tramo muestra el detalle
-      const wa = x(time - win / 2), wb = x(time + win / 2)
+      const wa = ((time - win / 2 - t0) / (t1 - t0)) * w, wb = ((time + win / 2 - t0) / (t1 - t0)) * w
       ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1
       ctx.strokeRect(Math.round(wa) + 0.5, 0.5, Math.max(3, Math.round(wb - wa)), h - 1)
     }
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(Math.round(x(time)), 0, big ? 2 : 1.5, h)
-  }, [wave, buffer, peaks, gain, dur, beats, bars, cues, sel, time, win, loopSlot])
+  }, [src, detailLayer, overviewLayer, detailGrid, overviewGrid, marks, time, win])
 
   useEffect(() => {
-    draw(detail.current, time - win / 2, time + win / 2, true)
-    draw(overview.current, 0, dur || 1, false)
-  }, [draw, time, win, dur])
+    paint(detail.current, time - win / 2, time + win / 2, true)
+    paint(overview.current, 0, dur || 1, false)
+  }, [paint, time, win, dur])
 
   // ---- zoom con la rueda (alrededor del cabezal)
   useEffect(() => {
@@ -380,7 +369,7 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
     const px = e.clientX - r.left
     const t0 = time - win / 2
     const xOf = (ms: number) => ((ms / 1000 - t0) / win) * r.width
-    const hit = e.shiftKey ? -1 : cues.findIndex((q) => Math.abs(xOf(q.start_ms) - px) <= 6)
+    const hit = e.shiftKey || mode === 'grid' ? -1 : cues.findIndex((q) => Math.abs(xOf(q.start_ms) - px) <= 6)
     let lastX = e.clientX
     cv.setPointerCapture(e.pointerId)
     if (e.shiftKey && gridNow) {                                   // Mayús + arrastrar: corre la grilla
@@ -414,128 +403,178 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
   )
 
   const bySlot = new Map(cues.map((q, i) => [q.slot, i] as const).filter(([s]) => s != null))
-  const sourceText = info?.source === 'batea' ? 'Cues editadas en Batea' : info?.source === 'rekordbox-xml' ? 'Cues de rekordbox (del XML)'
-    : info?.source === 'rekordbox' ? 'Cues de rekordbox' : 'Este tema no tiene cues'
-  const msPerPx = (win * 1000) / 1030
+  const memories = cues.map((q, i) => ({ q, i })).filter((m) => m.q.kind === 'memory')
+  const bpmShown = gridNow ? gridNow.bpm.toFixed(2) : track?.bpm ? track.bpm.toFixed(2) : null
+  const isGrid = mode === 'grid'
+  const bpmStep = (v: number) => Math.min(300, Math.max(40, Math.round(v * 100) / 100))
+  const moveBtns = (label: string, steps: [number, 1 | 2 | 3][], go: (ms: number) => void) => (
+    <div className="mvg">
+      {steps.map(([ms, bars]) => {
+        const text = `Mueve ${label} ${Math.abs(ms)} ms ${ms < 0 ? 'atrás' : 'adelante'}`
+        return <button key={ms} className="btn sm icon" title={text} aria-label={text} onClick={() => go(ms)}><Glyph dir={ms < 0 ? -1 : 1} bars={bars} /></button>
+      })}
+    </div>
+  )
+  const cueSteps: [number, 1 | 2 | 3][] = [[-10, 3], [-1, 1], [1, 1], [10, 3]]
+  const gridSteps: [number, 1 | 2 | 3][] = [[-10, 3], [-1, 2], [1, 2], [10, 3]]
+  const gridSource = info && info.grid.length > 0 ? 'rekordbox' : 'análisis'
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="modal cue-editor" role="dialog" aria-modal="true" aria-labelledby="cue-title">
         <div className="ce-head">
-          <div style={{ minWidth: 0 }}>
-            <h2 id="cue-title">Cues</h2>
-            <div className="muted ellipsis" style={{ fontSize: 12.5 }}>
-              {track ? `${cleanTitle(track.title)}${track.artist ? ` · ${track.artist}` : ''} · ${fmtBpm(track.bpm)} BPM` : 'Cargando…'}
+          <div className="ttl">{track ? <><b className="ellipsis" id="cue-title">{cleanTitle(track.title)}</b>{track.artist ? <span className="ellipsis">{track.artist}</span> : null}</> : <b id="cue-title">Cargando…</b>}</div>
+          {bpmShown && (
+            <div className="ce-bpmbox">
+              {isGrid && gridNow
+                ? <span className="stat"><span className="stat-v"><BpmInput value={gridNow.bpm} onCommit={(bpm) => editGrid({ bpm })} /><span className="stat-u">BPM</span></span></span>
+                : <Stat n={bpmShown} unit="BPM" />}
             </div>
-          </div>
-          <span className={`ce-source${info?.source === 'batea' ? ' mine' : ''}`}>{sourceText}{dirty ? ' · sin guardar' : ''}</span>
+          )}
+          <div style={{ flex: 1 }} />
+          {dirty && <Pill tone="warn">Sin guardar</Pill>}
+          <Seg label="Modo">
+            <button className={mode === 'cues' ? 'on' : ''} onClick={() => setMode('cues')}>Cues</button>
+            <button className={mode === 'grid' ? 'on' : ''} onClick={() => setMode('grid')}>Grilla</button>
+          </Seg>
           <button className="btn ghost sm icon" aria-label="Cerrar" title="Cerrar (Esc)" onClick={requestClose}><IconX size={16} /></button>
         </div>
 
         <canvas ref={overview} className="ce-overview" onClick={onOverviewClick} aria-label="Todo el tema" />
-        <canvas ref={detail} className="ce-detail" onPointerDown={onDetailDown} aria-label="Detalle: arrastrá para recorrer, la rueda hace zoom, o arrastrá una marca para moverla" />
+        <canvas ref={detail} className="ce-detail" onPointerDown={onDetailDown} aria-label="Detalle: arrastrar para recorrer, la rueda hace zoom, o arrastrar una marca para moverla" />
 
         <div className="ce-transport">
           <button className="playbtn" disabled={!online || !buffer} onClick={toggle} aria-label={playing ? 'Pausar' : 'Reproducir'}>
-            {playing ? <IconPause size={16} /> : <IconPlay size={16} />}
+            {playing ? <IconPause size={22} /> : <IconPlay size={22} />}
           </button>
+          {!isGrid && <button className="memb" onClick={addMemory} title="Marca una memory cue en el cabezal (tecla M)">Memory</button>}
           <span className="num ce-time">{fmtMs(time * 1000)}</span>
-          <div className="ce-zoom" role="group" aria-label="Zoom" title="También con la rueda del mouse sobre el detalle, o las teclas + y −">
-            <span className="muted">Zoom</span>
-            <button className="ce-chip" onClick={() => setWin((w) => clampWin(w * 1.5))} aria-label="Alejar">−</button>
-            {ZOOMS.map((w) => <button key={w} className={`ce-chip${Math.abs(Math.log(win / w)) < 0.12 ? ' on' : ''}`} onClick={() => setWin(w)}>{w} s</button>)}
-            <button className="ce-chip" onClick={() => setWin((w) => clampWin(w / 1.5))} aria-label="Acercar">+</button>
-            <span className="muted num" title="Cuánto tiempo hay en cada píxel">1 px = {msPerPx < 10 ? msPerPx.toFixed(1) : Math.round(msPerPx)} ms</span>
+          <div className="ce-zoom" role="group" aria-label="Zoom">
+            <button className="btn sm icon" title="Alejar (tecla −)" aria-label="Alejar" onClick={() => setWin((w) => clampWin(w * 1.5))}><IconZoomOut /></button>
+            <button className="btn sm icon" title="Acercar (tecla +)" aria-label="Acercar" onClick={() => setWin((w) => clampWin(w / 1.5))}><IconZoomIn /></button>
           </div>
-          <label className="ce-check" title="Las cues nuevas y las que movés caen en el beat más cercano. Con Alt al arrastrar, libres.">
-            <input type="checkbox" checked={quantize} onChange={(e) => setQuantize(e.target.checked)} /> Pegar al beat
-          </label>
-          {loopSlot != null && <button className="ce-chip on" onClick={releaseLoop} title="Soltar el loop">↻ Loop {PADS[loopSlot]} activo · Soltar</button>}
-          {eng.loading && <span className="muted">Preparando el audio…</span>}
-          {buffer && !peaks && <span className="muted">Afinando la onda…</span>}
-          {(eng.error || (track && !track.online)) && <span className="muted">{eng.error ?? 'El archivo no está disponible'}: no se puede escuchar.</span>}
+          {!isGrid && <button className={`btn sm${quantize ? ' on' : ''}`} aria-pressed={quantize} onClick={() => setQuantize((v) => !v)}
+            title="Las cues nuevas y las que se mueven caen en el beat más cercano. Con Alt al arrastrar, quedan libres."><IconMagnet /> Pegar al beat</button>}
+          {loopSlot != null && <button className="ce-chip on" onClick={releaseLoop} title="Soltar el loop">↻ Loop {PADS[loopSlot]} activo: soltar</button>}
+          {eng.loading && <Pill>Preparando el audio…</Pill>}
+          {buffer && !peaks && <Pill>Afinando la onda…</Pill>}
+          {(eng.error || (track && !track.online)) && <Pill tone="warn" icon={<IconAlert size={12} />}>{eng.error ?? 'El archivo no está disponible'}: no se puede escuchar</Pill>}
         </div>
 
-        <div className="ce-grid" role="group" aria-label="Grilla">
-          <b>Grilla</b>
-          {gridNow ? (
-            <>
-              <span className="muted num">
-                {gridNow.bpm.toFixed(2)} BPM · el beat {gridNow.battito} cae en {gridNow.inizio.toFixed(3)} s
-                {gridDraft ? ' · corregida' : info && info.grid.length > 1 ? ` · de rekordbox, ${info.grid.length} tramos` : ''}
-              </span>
-              <div className="ce-zoom" title="Corren toda la grilla; con Mayús podés arrastrarla en el detalle">
-                {[-10, -1, 1, 10].map((ms) => <button key={ms} className="ce-chip" onClick={() => shiftGrid(ms)}>{ms < 0 ? '◀' : ''} {Math.abs(ms)} ms {ms > 0 ? '▶' : ''}</button>)}
+        {!isGrid ? (
+          <>
+            <div className="sec">
+              <div className="ce-sh">Hot cues
+                <div className="relw" ref={padMenuRef}>
+                  <button className={`btn ghost sm icon opts${padMenu ? ' on' : ''}`} aria-label="Opciones de los pads" title="Opciones de los pads" aria-expanded={padMenu} onClick={() => setPadMenu((v) => !v)}><IconMore size={16} /></button>
+                  {padMenu && (
+                    <div className="popover omenu">
+                      <label className="ce-check"><input type="checkbox" checked={loopMode} onChange={(e) => setLoopMode(e.target.checked)} /> Pads vacíos crean un loop de</label>
+                      <div className="ce-zoom">{LOOPS.map((n) => <button key={n} className={`ce-chip${loopBeats === n ? ' on' : ''}`} onClick={() => setLoopBeats(n)}>{n}</button>)}<span>beats</span></div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <button className="btn sm" onClick={setOne} title="El compás empieza donde está el cabezal">Este es el 1</button>
-              <div className="ce-zoom">
-                <button className="ce-chip" onClick={() => editGrid({ bpm: Math.max(40, Math.round((gridNow.bpm - 0.01) * 100) / 100) })}>−</button>
-                <BpmInput value={gridNow.bpm} onCommit={(bpm) => editGrid({ bpm })} />
-                <button className="ce-chip" onClick={() => editGrid({ bpm: Math.min(300, Math.round((gridNow.bpm + 0.01) * 100) / 100) })}>+</button>
-                <button className="ce-chip" onClick={() => editGrid({ bpm: Math.max(40, Math.round((gridNow.bpm / 2) * 100) / 100) })} title="Mitad de BPM">½</button>
-                <button className="ce-chip" onClick={() => editGrid({ bpm: Math.min(300, Math.round(gridNow.bpm * 2 * 100) / 100) })} title="Doble de BPM">2×</button>
+              <div className="ce-pads" role="group" aria-label="Pads">
+                {PADS.split('').map((name, slot) => {
+                  const i = bySlot.get(slot)
+                  const q = i != null ? cues[i] : null
+                  const c = q ? colorOf(q) : null
+                  return (
+                    <button key={slot} className={`ce-pad${q ? ' set' : ''}${i === sel ? ' sel' : ''}${loopSlot === slot ? ' looping' : ''}`} style={c ? { ['--pad' as string]: css(c) } : undefined}
+                      title={q ? (q.kind === 'loop' ? 'Repetir este loop (otro toque lo suelta)' : 'Ir a esta cue (se puede mover arrastrando, o borrar con Supr)') : `Marcar la cue ${name} en el cabezal (tecla ${slot + 1})`}
+                      onClick={() => pad(slot)} onContextMenu={(e) => { e.preventDefault(); if (i != null) remove(i) }}>
+                      <b>{name}</b>
+                      {q ? <span className="num">{fmtMs(q.start_ms)}</span> : null}
+                      <span className={`pn${q ? '' : ' faint'}`}>{q ? q.name : 'Marcar'}</span>
+                      {q?.kind === 'loop' && <i className="ce-loop">↻ {Math.max(1, Math.round(((q.end_ms ?? 0) - q.start_ms) / 1000 / beatLen))}</i>}
+                    </button>
+                  )
+                })}
               </div>
-              {gridDraft && <button className="btn ghost sm" onClick={() => setGridDraft(null)}>Volver a la original</button>}
-            </>
-          ) : <span className="muted">Este tema no tiene grilla. Analizalo primero.</span>}
-          {!gridDraft && info && info.grid.length > 1 && <span className="faint ce-note">Si la corregís, la grilla que cambia de tempo se reemplaza por una fija.</span>}
-        </div>
-
-        <div className="ce-pads" role="group" aria-label="Pads">
-          {PADS.split('').map((name, slot) => {
-            const i = bySlot.get(slot)
-            const q = i != null ? cues[i] : null
-            const c = q ? colorOf(q) : null
-            return (
-              <button key={slot} className={`ce-pad${q ? ' set' : ''}${i === sel ? ' sel' : ''}${loopSlot === slot ? ' looping' : ''}`} style={c ? { ['--pad' as string]: css(c) } : undefined}
-                title={q ? (q.kind === 'loop' ? 'Repetir este loop (otro toque lo suelta)' : 'Saltar a esta cue (la podés mover arrastrando, o borrarla con Supr)') : `Poner la cue ${name} acá (tecla ${slot + 1})`}
-                onClick={() => pad(slot)} onContextMenu={(e) => { e.preventDefault(); if (i != null) remove(i) }}>
-                <b>{name}</b>
-                <span className="num">{q ? fmtMs(q.start_ms) : loopMode ? 'loop' : '—'}</span>
-                {q?.kind === 'loop' && <i className="ce-loop">↻ {Math.max(1, Math.round(((q.end_ms ?? 0) - q.start_ms) / 1000 / beatLen))}</i>}
-              </button>
-            )
-          })}
-        </div>
-
-        {selCue && sel != null && (
-          <div className="ce-fine" role="group" aria-label="Ajuste fino de la cue elegida">
-            <span className="ce-badge" style={{ background: css(colorOf(selCue)) }}>{cueLabel(selCue)}</span>
-            <b>Ajuste fino</b>
-            <TimeInput ms={selCue.start_ms} onCommit={(ms) => moveCue(sel, ms)} />
-            <div className="ce-zoom" title="También con las teclas [ y ] (con Mayús, de a 10 ms)">
-              {[-10, -1, 1, 10].map((ms) => <button key={ms} className="ce-chip" onClick={() => moveCue(sel, selCue.start_ms + ms)}>{ms < 0 ? '◀' : ''} {Math.abs(ms)} ms {ms > 0 ? '▶' : ''}</button>)}
             </div>
-            <button className="btn sm" onClick={() => moveCue(sel, Math.round(nearest(beats, selCue.start_ms / 1000) * 1000))} title="Lleva la cue al beat más cercano">Al beat</button>
-            <button className="btn sm" onClick={() => moveCue(sel, Math.round(eng.position() * 1000))} title="Pone la cue donde está el cabezal">Acá</button>
-            <button className="btn ghost sm" onClick={() => seek(selCue.start_ms / 1000)}>Ir a la cue</button>
-          </div>
+
+            {memories.length > 0 && (
+              <div className="mchips">
+                {memories.map(({ q, i }) => (
+                  <div key={`${q.start_ms}-${i}`} className={`mchip${i === sel ? ' sel' : ''}`}>
+                    <button className="mchip-go" title="Ir a esta memory cue" onClick={() => { setSel(i); seek(q.start_ms / 1000) }}>
+                      <span className="ce-badge" style={{ background: css(colorOf(q)) }}>M</span>
+                      <span className="num">{fmtMs(q.start_ms)}</span>
+                    </button>
+                    <button className="btn ghost sm icon" aria-label="Borrar la cue" title="Borrar" onClick={() => remove(i)}><IconX size={13} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selCue && sel != null && (
+              <div className="sec">
+                <div className="ce-sh">Cue elegida</div>
+                <div className="ce-fine" role="group" aria-label="Cue elegida">
+                  <span className="ce-badge" style={{ background: css(colorOf(selCue)) }}>{cueLabel(selCue)}</span>
+                  <TimeInput ms={selCue.start_ms} onCommit={(ms) => moveCue(sel, ms)} />
+                  <input className="input ce-name" placeholder="Nombre" aria-label="Nombre de la cue" value={selCue.name ?? ''} onChange={(e) => patch(sel, { name: e.target.value || null })} />
+                  {moveBtns('la cue', cueSteps, (ms) => moveCue(sel, selCue.start_ms + ms))}
+                  <button className="btn sm" onClick={() => moveCue(sel, Math.round(nearest(beats, selCue.start_ms / 1000) * 1000))} title="Lleva la cue al beat más cercano">Ajustar al beat</button>
+                  <button className="btn sm" onClick={() => moveCue(sel, Math.round(eng.position() * 1000))} title="Mueve la cue a la posición del cabezal">Mover al cabezal</button>
+                  <button className="btn sm" onClick={() => seek(selCue.start_ms / 1000)} title="Lleva el cabezal a la cue">Ir a la cue</button>
+                  {selCue.kind === 'loop' && selCue.slot != null && (
+                    <button className={`btn sm${loopSlot === selCue.slot ? ' on' : ''}`} onClick={() => pad(selCue.slot as number)} title="Repetir este loop">↻ {loopSlot === selCue.slot ? 'Repitiendo' : 'Repetir'} hasta {fmtMs(selCue.end_ms ?? 0)}</button>
+                  )}
+                  <button className="btn sm danger" onClick={() => remove(sel)} title="Borra la cue"><IconX size={13} /> Borrar</button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {gridNow ? (
+              <div className="gcols">
+                <div className="sec"><div className="ce-sh">Tempo</div>
+                  <div className="ce-zoom">
+                    <button className="btn sm icon" title="Baja el BPM 0,01" aria-label="Bajar el BPM" onClick={() => editGrid({ bpm: bpmStep(gridNow.bpm - 0.01) })}>−</button>
+                    <button className="btn sm icon" title="Sube el BPM 0,01" aria-label="Subir el BPM" onClick={() => editGrid({ bpm: bpmStep(gridNow.bpm + 0.01) })}>+</button>
+                    <button className="btn sm" title="Mitad de BPM" onClick={() => editGrid({ bpm: bpmStep(gridNow.bpm / 2) })}>÷2</button>
+                    <button className="btn sm" title="Doble de BPM" onClick={() => editGrid({ bpm: bpmStep(gridNow.bpm * 2) })}>×2</button>
+                  </div>
+                </div>
+                <div className="sec"><div className="ce-sh">Mover grilla</div>{moveBtns('la grilla', gridSteps, shiftGrid)}</div>
+                <div className="sec"><div className="ce-sh">Beat 1</div>
+                  <div className="ce-zoom">
+                    <button className="btn sm" onClick={setOne} title="El beat 1 queda en la posición del cabezal">Marcar beat 1</button>
+                    <Pill title={`La grilla marca el beat ${gridNow.battito} aquí`}>Beat 1 en <b className="num">{gridNow.inizio.toFixed(3).replace('.', ',')}</b> s</Pill>
+                  </div>
+                </div>
+              </div>
+            ) : <div><Pill tone="warn" icon={<IconAlert size={12} />}>Este tema todavía no tiene grilla. Primero hay que analizarlo.</Pill></div>}
+            {(gridDraft || (info && info.grid.length > 1)) && (
+              <div className="ce-tools">
+                {gridDraft && <Pill tone="warn">Grilla editada</Pill>}
+                {gridDraft && <button className="btn sm" onClick={() => setGridDraft(null)} title={`Vuelve a la grilla de ${gridSource}`}><IconUndo /> Deshacer</button>}
+                {!gridDraft && info && info.grid.length > 1 && <>
+                  <Pill title="La grilla viene de rekordbox con varios tramos">{info.grid.length} tramos de rekordbox</Pill>
+                  <Pill title="Al editarla, la grilla con cambios de tempo se reemplaza por una fija">Al editarla pasa a ser una grilla fija</Pill>
+                </>}
+              </div>
+            )}
+          </>
         )}
 
-        <div className="ce-tools">
-          <button className="btn sm" onClick={addMemory} title="Memory cue en el cabezal (tecla M)">+ Memory cue</button>
-          <label className="ce-check"><input type="checkbox" checked={loopMode} onChange={(e) => setLoopMode(e.target.checked)} /> Los pads vacíos crean un loop de</label>
-          <div className="ce-zoom">{LOOPS.map((n) => <button key={n} className={`ce-chip${loopBeats === n ? ' on' : ''}`} onClick={() => setLoopBeats(n)}>{n}</button>)}<span className="muted">beats</span></div>
-        </div>
-
-        <div className="ce-list">
-          {cues.length === 0 && <div className="muted" style={{ padding: '10px 2px' }}>Todavía no hay cues. Poné el cabezal donde quieras y tocá un pad (o las teclas 1 a 8), o M para una memory cue.</div>}
-          {cues.map((q, i) => (
-            <div key={`${q.kind}-${q.slot}-${i}`} className={`ce-row${i === sel ? ' sel' : ''}`} onClick={() => { setSel(i); seek(q.start_ms / 1000) }}>
-              <span className="ce-badge" style={{ background: css(colorOf(q)) }}>{q.kind === 'memory' ? 'M' : PADS[q.slot ?? 0]}</span>
-              <span className="num">{fmtMs(q.start_ms)}</span>
-              {q.kind === 'loop' && q.slot != null
-                ? <button className={`ce-chip${loopSlot === q.slot ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); pad(q.slot as number) }} title="Repetir este loop">↻ {loopSlot === q.slot ? 'repitiendo' : 'repetir'} · {fmtMs(q.end_ms ?? 0)}</button>
-                : <span className="muted">{q.kind === 'memory' ? 'memory cue' : 'hot cue'}</span>}
-              <input className="input" placeholder="Nombre (opcional)" value={q.name ?? ''} onClick={(e) => e.stopPropagation()} onChange={(e) => patch(i, { name: e.target.value || null })} />
-              <button className="btn ghost sm icon" aria-label="Borrar la cue" title="Borrar" onClick={(e) => { e.stopPropagation(); remove(i) }}><IconX size={13} /></button>
-            </div>
-          ))}
-        </div>
-
         <div className="ce-foot">
-          <span className="muted" style={{ fontSize: 12 }}>Espacio: play · 1–8: pads · M: memory cue · ←/→: un beat (Alt: 10 ms) · +/−: zoom · [ ]: ajuste fino · ⌘S: guardar</span>
+          <div className="kwrap" ref={keysRef}>
+            <button className={`btn icon${keysOpen ? ' on' : ''}`} aria-label="Atajos de teclado" title="Atajos de teclado" aria-expanded={keysOpen} onClick={() => setKeysOpen((v) => !v)}><IconKeyboard /></button>
+            {keysOpen && (
+              <div className="popover ce-keypop">
+                <span><kbd>Espacio</kbd>Play</span><span><kbd>1</kbd>–<kbd>8</kbd>Pads</span>
+                <span><kbd>M</kbd>Memory cue</span><span><kbd>←</kbd><kbd>→</kbd>Un beat</span>
+                <span><kbd>Mayús</kbd>+<kbd>←</kbd><kbd>→</kbd>Cuatro beats</span><span><kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd>10 ms</span>
+                <span><kbd>Alt</kbd><kbd>Mayús</kbd>+<kbd>←</kbd><kbd>→</kbd>1 ms</span><span><kbd>+</kbd><kbd>−</kbd>Zoom</span>
+                <span><kbd>[</kbd><kbd>]</kbd>Ajuste fino (Mayús: 10 ms)</span><span><kbd>Supr</kbd>Borrar la cue</span>
+                <span><kbd>⌘S</kbd>Guardar</span><span><kbd>Esc</kbd>Cerrar</span>
+              </div>
+            )}
+          </div>
           <div style={{ flex: 1 }} />
-          {info?.source === 'batea' && (info.has_rekordbox || info.from_rekordbox) && <button className="btn ghost" disabled={busy} onClick={() => void revert()}>Volver a las de rekordbox</button>}
           <button className="btn ghost" onClick={requestClose}>Cerrar</button>
           <button className="btn primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? 'Guardando…' : 'Guardar cues'}</button>
         </div>

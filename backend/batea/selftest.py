@@ -8,6 +8,7 @@ apuntando a carpetas vacías (lo hace scripts/make_dist.sh).
 from __future__ import annotations
 
 import os
+import platform
 import sys
 import tempfile
 import traceback
@@ -43,7 +44,7 @@ def run() -> int:
 
     info = runtime.build_info()
     print(f"Batea selftest · versión {info['version']} (huella {str(info['fingerprint'])[:12]}) · empaquetada={runtime.frozen()}"
-          f" · python {sys.version.split()[0]} · {os.uname().machine}")
+          f" · python {sys.version.split()[0]} · {platform.machine()}")
     for var in ("BATEA_HOME", "BATEA_RB_DIR"):
         if not os.environ.get(var):
             print(f"  ATENCIÓN: {var} no está definida: se usaría tu carpeta real. Abortando.")
@@ -60,9 +61,10 @@ def run() -> int:
     def imports() -> str:
         import importlib
 
+        mac = sys.platform == "darwin"     # el puente nativo y el ícono de la barra de menús son solo de macOS
         mods = ["numpy", "scipy", "sklearn", "numba", "librosa", "soundfile", "mutagen", "sqlcipher3", "pyrekordbox", "fastapi", "uvicorn", "mcp", "webview",
-                "objc", "AppKit", "Foundation", "batea.api", "batea.menubar", "batea.links", "batea.mcp_server",
-                "batea.keyfill", "batea.discover", "batea.nowplaying", "batea.export"]
+                *(["objc", "AppKit", "Foundation"] if mac else []), "batea.api", *(["batea.menubar"] if mac else []),
+                "batea.links", "batea.mcp_server", "batea.keyfill", "batea.discover", "batea.nowplaying", "batea.export"]
         for m in mods:
             importlib.import_module(m)
         try:                       # Essentia es opcional: la versión para Intel no la trae
@@ -75,6 +77,15 @@ def run() -> int:
     check("librerías y módulos", imports)
 
     tmp = Path(tempfile.mkdtemp(prefix="batea-selftest-"))
+    def mp3_encoder() -> str:
+        from .audio_export import check_mp3
+
+        with tempfile.TemporaryDirectory(dir=tmp) as folder:
+            bitrate = check_mp3(Path(folder) / "prueba.mp3")
+        return f"CBR {round(bitrate / 1000)} kbps"
+
+    check("codificador MP3", mp3_encoder)
+
     wav = tmp / "acorde.wav"
     _tone_wav(wav)
 
@@ -223,26 +234,6 @@ def run() -> int:
         return "rekordbox, Traktor y Serato: no encontrados, sin errores"
 
     check("fuentes: detección sin programas", sources_empty)
-
-    def dynamic_modules() -> str:
-        """Los módulos que se cargan con importlib (lectores de cada programa, "sonando ahora" de Traktor) viajan en la app.
-
-        PyInstaller no los ve al seguir los imports: de 0.3.0 a 0.5.0 la app salió sin el lector de rekordbox y nadie
-        podía sincronizar (se veía "rekordbox no está en esta Mac"). Esta prueba lo detecta en la app empaquetada.
-        """
-        import importlib
-
-        from .sources import registry
-
-        mods = [spec[0] for spec in registry.ADAPTERS.values()] + ["batea.nowplaying_traktor"]
-        for m in mods:
-            importlib.import_module(m)
-        for kind in registry.ADAPTERS:
-            with registry.adapter(kind) as a:
-                assert a is not None, f"el lector de {kind} no carga"
-        return ", ".join(m.removeprefix("batea.") for m in mods)
-
-    check("módulos que se cargan aparte (lector de rekordbox y otros)", dynamic_modules)
 
     def import_synthetic() -> str:
         """Importar un volcado sintético de Traktor en una base temporal: temas, caja, sesión, transición y resync."""

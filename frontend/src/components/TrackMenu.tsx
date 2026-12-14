@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { spring, usePresence } from '../lib/motion'
+import { useDialog } from '../lib/useDialog'
 import { Item, MenuShell, Sep } from './ContextMenu'
 import { api } from '../api'
 import { useApp, usePlayer } from '../store'
@@ -33,6 +34,14 @@ export function openTrackMenu(e: React.MouseEvent, t: Track, all: Track[], multi
 
 const PARA_RB = 'Para rekordbox'
 
+function musicDisabledReason(tracks: Track[]): string | undefined {
+  const sources = new Set(tracks.map((track) => track.source))
+  if (sources.size === 1 && sources.has('rekordbox')) return 'Los temas de rekordbox ya vienen analizados desde rekordbox.'
+  if (!sources.has('local')) return 'El análisis musical se hace en el programa de origen.'
+  if (tracks.some((track) => track.source === 'local' && track.unanalyzed)) return 'Los archivos locales no están disponibles.'
+  if (sources.has('rekordbox')) return 'Ya están analizados (los de rekordbox los analiza rekordbox).'
+}
+
 async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); return } catch { /* WebKit puede negarlo */ }
   const ta = document.createElement('textarea')
@@ -54,7 +63,9 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
   const ids = ts.map((t) => t.id)
   const n = ts.length
   const temas = n === 1 ? 'el tema' : `${n} temas`
-  const local = ts.filter((t) => t.source === 'local' && t.online)
+  const online = ts.filter((t) => t.online)
+  const qualityIds = online.map((t) => t.id)
+  const local = online.filter((t) => t.source === 'local')
   const unanalyzed = local.filter((t) => t.unanalyzed === 'pending' || t.unanalyzed === 'error')
   const userCrates = app.crates.filter((c) => c.kind === 'user')
   const here = app.view === 'crate' ? app.crates.find((c) => String(c.id) === app.crateId && c.kind === 'user') : undefined
@@ -76,7 +87,7 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
     const id = c ? c.id : (await api.createCrate(PARA_RB)).id
     await api.addToCrate(id, ids)
     await refresh()
-    app.toast(`${n === 1 ? 'Agregado' : `${n} temas agregados`} a ${PARA_RB}. Pasalos con Exportar.`)
+    app.toast(`${n === 1 ? 'Agregado' : `${n} temas agregados`} a ${PARA_RB}`)
   }
   const rate = async (v: number) => {
     await api.batch(ids, { rating: v })
@@ -103,12 +114,13 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
 
       {(() => {
         if (!local.length) {
-          return <Item disabled hint="Los temas de rekordbox se analizan en rekordbox">Analizar</Item>
+          return <Item onClick={run(() => app.analyzeTracks([], qualityIds, { musicDisabledReason: musicDisabledReason(ts) }))} disabled={!qualityIds.length}
+            hint={qualityIds.length ? 'Revisá la calidad del archivo' : 'El archivo no está disponible'}>Analizar</Item>
         }
         if (unanalyzed.length) {
-          return <Item onClick={run(() => app.analyzeTracks(unanalyzed.map((t) => t.id)))}>{n === 1 ? 'Analizar' : `Analizar ${unanalyzed.length} sin analizar`}</Item>
+          return <Item onClick={run(() => app.analyzeTracks(unanalyzed.map((t) => t.id), qualityIds))}>{n === 1 ? 'Analizar' : `Analizar ${unanalyzed.length} sin analizar`}</Item>
         }
-        return <Item onClick={run(() => app.analyzeTracks(local.map((t) => t.id)))} hint="Recalcula BPM, tono, energía, intro, outro y la waveform">
+        return <Item onClick={run(() => app.analyzeTracks(local.map((t) => t.id), qualityIds))}>
           {local.length === 1 ? 'Volver a analizar' : `Volver a analizar ${local.length}`}
         </Item>
       })()}
@@ -148,8 +160,8 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
 
       {one && <Item onClick={run(compatibles)} disabled={!one.key && !one.bpm} hint="Temas de toda la colección con tono compatible y BPM parecido">Buscar compatibles para mezclar</Item>}
       {one && <Item onClick={run(() => app.setCueEditor(one.id))} hint="Hot cues, memory cues y loops">Editar cues…</Item>}
-      {one && <Item onClick={run(() => app.openMixPicker(one.id))} hint="Elegí con qué tema">Probar mezcla con…</Item>}
-      {n === 2 && <Item onClick={run(() => app.openMix(ids[0], ids[1]))}>Probar la mezcla</Item>}
+      {one && <Item onClick={run(() => app.openMixPicker(one.id))} hint="Elegí con qué tema">Probar mezcla</Item>}
+      {n === 2 && <Item onClick={run(() => app.openMix(ids[0], ids[1]))}>Probar mezcla</Item>}
       {mixWith && one && <Item onClick={run(() => app.openMix(mixWith.id, one.id))} hint={`Con “${cleanTitle(mixWith.title)}”`}>Probar mezcla con el que suena</Item>}
       <Item onClick={run(async () => { await api.batch(ids, { reviewed: true }); await refresh(); app.toast(n === 1 ? 'Marcado como revisado' : `${n} marcados como revisados`) })}
         hint="Sale de “Sin clasificar”">Marcar como revisado</Item>
@@ -172,11 +184,11 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
         </Item>
       ) : (
         <Item danger onClick={run(async () => {
-          if (!window.confirm(`¿Eliminar ${temas} de Batea?\n\nNo se borra ningún archivo ni nada de rekordbox: solo deja de verse en Batea. Lo podés recuperar desde el atajo “Eliminados de Batea”.`)) return
+          if (!window.confirm(`¿Eliminar ${temas} de Batea?\n\nNo se borra ningún archivo: solo deja de verse. Se recupera desde “Eliminados de Batea”.`)) return
           await api.batch(ids, { hidden: true })
           if (one && app.selectedId === one.id) app.select(null)
           await refresh()
-          app.toast(n === 1 ? 'Eliminado de Batea (el archivo sigue en su lugar)' : `${n} temas eliminados de Batea (los archivos siguen en su lugar)`)
+          app.toast(n === 1 ? 'Eliminado de Batea' : `${n} temas eliminados de Batea`)
         })}>Eliminar de Batea…</Item>
       )}
     </>
@@ -194,6 +206,7 @@ export function EditTrackDialog() {
   const [busy, setBusy] = useState(false)
 
   const [shownId, closing] = usePresence(editTrackId, spring.slow.exit)
+  const dialog = useDialog<HTMLFormElement>(() => setEditTrack(null))
 
   useEffect(() => {
     if (editTrackId == null) return   // al cerrar se mantienen los datos mientras sale; se pisan al abrir otro
@@ -216,19 +229,19 @@ export function EditTrackDialog() {
   }
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && setEditTrack(null)}>
-      <form className="modal" style={{ width: 480 }} onSubmit={(e) => { e.preventDefault(); void save() }}
-        onKeyDown={(e) => e.key === 'Escape' && setEditTrack(null)}>
+      <form className="modal" style={{ width: 480 }} ref={dialog} role="dialog" aria-modal="true" aria-labelledby="edit-t"
+        onSubmit={(e) => { e.preventDefault(); void save() }}>
         <div>
-          <h2 style={{ fontSize: 16 }}>Editar datos</h2>
+          <h2 id="edit-t" style={{ fontSize: 16 }}>Editar datos</h2>
           <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5, lineHeight: 1.5 }}>
-            Se guardan en Batea y viajan a rekordbox cuando exportás. El archivo no se modifica, y volver a analizar no pisa lo que escribas acá.
+            Se guardan en Batea y viajan a rekordbox al exportar. El archivo no se modifica.
           </p>
         </div>
         <div className="edit-grid">
           {FIELDS.map(([k, label], i) => (
             <label key={k} className={k === 'title' || k === 'artist' ? 'wide' : ''}>
               <span className="eyebrow">{label}</span>
-              <input className="input" autoFocus={i === 0} value={vals[k]} inputMode={k === 'year' ? 'numeric' : undefined}
+              <input className="input" data-autofocus={i === 0 ? '' : undefined} value={vals[k]} inputMode={k === 'year' ? 'numeric' : undefined}
                 onChange={(e) => setVals({ ...vals, [k]: k === 'year' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value })} />
             </label>
           ))}

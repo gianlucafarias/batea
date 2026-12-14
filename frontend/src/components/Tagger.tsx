@@ -1,3 +1,5 @@
+import { Chip, HeadMeta, Pill } from './meta'
+import { TagChip } from './TagChip'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp, usePlayer } from '../store'
@@ -5,7 +7,7 @@ import type { Tag, Track } from '../types'
 import { cleanTitle, fmtBpm, fmtTime } from '../util'
 import { energyColor, KeyBadge, KeyText, Sleeve, Stars } from './bits'
 import { groupTags } from './FilterBar'
-import { IconCheck, IconPause, IconPlay, IconX } from './icons'
+import { IconCheck, IconList, IconPause, IconPlay, IconTag, IconX } from './icons'
 import { GlyphSwap, useFluidHover } from '../lib/fluidHover'
 import { LiveWaveform, loadWaveform, useWaveform } from './Waveform'
 
@@ -173,7 +175,7 @@ export function Tagger() {
           <div className="eyebrow" style={{ marginBottom: 6 }}>Etiquetado rápido</div>
           <h1 className="ellipsis">{tagger.title}</h1>
           <div className="sub">
-            <span className="num">{i + 1}</span> de <span className="num">{visible.length.toLocaleString('es-AR')}</span> · <span className="num">{done.size}</span> listos
+            <HeadMeta><Chip icon={<IconList size={13} />} n={i + 1} unit={`de ${visible.length.toLocaleString('es-AR')}`} /><Chip icon={<IconCheck size={13} />} n={done.size} unit="listos" /></HeadMeta>
           </div>
         </div>
         <div className="spacer" />
@@ -192,7 +194,7 @@ export function Tagger() {
             <div style={{ minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }}>
               <div>
                 <h2 className="t-title" style={{ fontSize: 22 }}>{cleanTitle(t.title)}</h2>
-                <div className="t-artist" style={{ fontSize: 14.5 }}>{t.artist || 'Artista desconocido'}{t.label ? <span className="faint"> · {t.label}</span> : null}</div>
+                <div className="t-artist" style={{ fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><span>{t.artist || 'Artista desconocido'}</span>{t.label ? <Pill icon={<IconTag size={12} />} title="Sello">{t.label}</Pill> : null}</div>
               </div>
               <div className="tg-stats">
                 <span><span className="eyebrow">BPM</span><b className="num">{fmtBpm(t.bpm)}</b></span>
@@ -211,7 +213,7 @@ export function Tagger() {
                   <LiveWaveform track={t} data={wave} introBars={t.intro_bars} outroBars={t.outro_bars} />
                 </div>
               </div>
-              {!t.online && <div className="faint" style={{ fontSize: 11.5 }}>Sin audio: el archivo está en un disco desconectado. Podés etiquetar igual mirando la waveform.</div>}
+              {!t.online && <div className="faint" style={{ fontSize: 11.5 }}>Sin audio: disco desconectado.</div>}
             </div>
           </div>
 
@@ -225,8 +227,8 @@ export function Tagger() {
                 </button>
               ))}
             </div>
-            <span className="muted" style={{ fontSize: 11.5, width: 150 }}>
-              {t.energy_user ? <>fijada en <b className="num" style={{ color: 'var(--text)' }}>{t.energy_user}</b></> : t.energy_auto ? <>estimada <b className="num">{t.energy_auto}</b> · sin confirmar</> : 'sin datos'}
+            <span style={{ display: 'flex', gap: 6, width: 190 }}>
+              {t.energy_user ? <Pill tone="ok"><b className="num">{t.energy_user}</b> fijada</Pill> : t.energy_auto ? <><Pill><b className="num">{t.energy_auto}</b> estimada</Pill><Pill tone="warn">Sin confirmar</Pill></> : <Pill>Sin datos</Pill>}
             </span>
           </div>
 
@@ -242,14 +244,8 @@ export function Tagger() {
                 {listTags.map((tag) => {
                   const on = t.tags.includes(tag.id)
                   return (
-                    <button
-                      key={tag.id}
-                      className={`chip tg-chip${on ? ' on' : ''}${rebinding === tag.id ? ' rebinding' : ''}`}
-                      style={{ ['--c' as string]: tag.color ?? undefined }}
-                      onClick={() => (rebindMode ? setRebinding(tag.id) : toggleTag(tag))}
-                    >
-                      <kbd className={tag.hotkey ? '' : 'none'}>{rebinding === tag.id ? '?' : tag.hotkey ?? '·'}</kbd>{tag.name}
-                    </button>
+                    <TagChip key={tag.id} name={tag.name} color={tag.color} on={on} rebinding={rebinding === tag.id}
+                      hotkey={rebinding === tag.id ? '?' : tag.hotkey ?? ''} onClick={() => (rebindMode ? setRebinding(tag.id) : toggleTag(tag))} />
                   )
                 })}
               </div>
@@ -258,7 +254,7 @@ export function Tagger() {
           <div className="tg-row">
             <div className="tg-label" />
             <button className="faint" style={{ fontSize: 11.5 }} onClick={() => { setRebindMode(!rebindMode); setRebinding(null) }}>
-              {rebindMode ? (rebinding != null ? 'Presioná la letra nueva (Esc cancela)…' : 'Elegí una etiqueta para cambiarle la letra · listo') : 'Cambiar las letras de las etiquetas'}
+              {rebindMode ? (rebinding != null ? 'Presioná la letra nueva (Esc cancela)…' : 'Elegí una etiqueta, o salí con Listo') : 'Cambiar las letras de las etiquetas'}
             </button>
           </div>
 
@@ -281,7 +277,8 @@ export function Tagger() {
                 <span className="tg-q-n num">{done.has(x.id) ? <IconCheck size={12} /> : idx + 1}</span>
                 <span style={{ minWidth: 0 }}>
                   <span className="ellipsis" style={{ display: 'block', fontWeight: 550 }}>{cleanTitle(x.title)}</span>
-                  <span className="ellipsis muted" style={{ display: 'block', fontSize: 11 }}>{x.artist || '—'} · {fmtBpm(x.bpm)}{x.key ? <> · <KeyText k={x.key} /></> : ''}</span>
+                  <span className="ellipsis" style={{ display: 'block', fontSize: 13, color: 'var(--text-2)' }}>{x.artist || '—'}</span>
+                  <span className="tg-q-meta num"><span>{fmtBpm(x.bpm)} BPM</span>{x.key ? <KeyText k={x.key} /> : null}</span>
                 </span>
               </button>
             )

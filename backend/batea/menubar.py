@@ -8,7 +8,6 @@ el archivo, igual que desde el Finder). Doble click: abre el tema en Batea.
 """
 from __future__ import annotations
 
-import os
 import sys
 import threading
 import urllib.request
@@ -25,7 +24,7 @@ from AppKit import (
 from Foundation import NSObject, NSTimer, NSURL
 from PyObjCTools import AppHelper
 
-from . import links
+from . import links, plataforma
 
 W, H = 400, 560
 KIND_NOTE = {"copia": "  · otra carpeta: rekordbox puede tomarlo como nuevo", "nuevo": "  · no está en rekordbox"}
@@ -182,12 +181,8 @@ class Panel(NSObject):
             self.refresh_(None)
 
     def watchParent_(self, timer):
-        try:
-            os.kill(PARENT, 0)
-        except ProcessLookupError:
+        if not plataforma.pid_vivo(PARENT):
             AppHelper.stopEventLoop()
-        except PermissionError:
-            pass
 
     @objc.python_method
     def _open(self, tid):

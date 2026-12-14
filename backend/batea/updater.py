@@ -24,11 +24,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import config, runtime, updates
+from . import config, plataforma, runtime, updates
 
 EXPECTED_TEAM = "J96S7CUHS9"             # equipo de Apple que firma las versiones de Batea
 MIN_DMG_BYTES = 20_000_000
 STAGED_PREFIX = ".Batea-update-"
+NO_WINDOWS = "En Windows no hay actualización automática: la versión nueva se descarga desde el sitio web."
 
 _lock = threading.Lock()
 _state: dict = {"state": "idle", "progress": 0.0, "message": "", "version": None, "error": None, "manual": False}
@@ -60,6 +61,8 @@ def can_install() -> tuple[bool, str | None]:
         return True, None
     if not runtime.frozen():
         return False, "dev"
+    if plataforma.ES_WINDOWS:
+        return False, "windows"
     if runtime.translocated():
         return False, "translocated"
     app = runtime.bundle_root()
@@ -197,6 +200,9 @@ def start_install() -> dict:
             _state.update(state="downloading", progress=0.0, message="Descargando…", version=info["latest"], error=None, manual=False)
         threading.Thread(target=_demo_worker, args=(info["latest"],), daemon=True, name="updater-demo").start()
         return snapshot()
+    if plataforma.ES_WINDOWS:
+        _set(state="error", manual=True, error=NO_WINDOWS)
+        return snapshot()
     ok, why = can_install()
     url = info.get("download")
     if not ok or not url or not str(url).startswith(updates.ALLOWED_PREFIX):
@@ -242,12 +248,14 @@ def restart(pid: int | None = None, app: Path | None = None, staged: Path | None
     """Cierra Batea y la reabre ya actualizada. El cambio lo hace un script aparte, cuando Batea ya no corre."""
     if demo():
         return {"restarting": True, "demo": True}               # en la demostración no se cierra nada
+    if plataforma.ES_WINDOWS:
+        raise ValueError(NO_WINDOWS)
     app = app or runtime.bundle_root()
     staged = staged or staged_app()
     if app is None or staged is None or not staged.exists():
         raise ValueError("No hay una actualización lista")
     script = Path(tempfile.mkdtemp(prefix="batea-update-")) / "swap.sh"
-    script.write_text(SWAP_SCRIPT)
+    script.write_text(SWAP_SCRIPT, encoding="utf-8")
     script.chmod(0o755)
     subprocess.Popen(["/bin/bash", str(script), str(pid or os.getpid()), str(app), str(staged)],
                      start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -261,7 +269,7 @@ def resume() -> None:
     """Si quedó una actualización preparada (se cerró Batea sin reiniciar), se vuelve a ofrecer reiniciar.
     Las copias que ya no sirven (de una versión igual o más vieja) se borran."""
     app = runtime.bundle_root()
-    if app is None:
+    if app is None or plataforma.ES_WINDOWS:
         return
     keep = staged_app()
     for p in list(app.parent.glob(f"{STAGED_PREFIX}*.app")) + list(app.parent.glob(f"{app.name}.old-*")):

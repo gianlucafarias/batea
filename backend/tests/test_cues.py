@@ -202,3 +202,64 @@ class GridTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundTripAndNormalizeTests(unittest.TestCase):
+    """El XML de rekordbox se importa y se exporta sin cambios; las grillas propias salen siempre con Inizio >= 0."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.c = make_db()
+        self.t = add_track(self.c, "/m/rb.mp3", "En rekordbox", "X", bpm=128, duration=300)
+        self.crate = add_crate(self.c, "Set", tracks=[self.t])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def export_node(self):
+        out = self.dir / "o.xml"
+        export_rekordbox.export(self.c, [self.crate], False, out, with_cues=True)
+        return ET.parse(out).getroot().find("COLLECTION")[0]
+
+    def test_ida_y_vuelta_del_xml_de_rekordbox_es_identica(self):
+        src = self.dir / "rb.xml"
+        src.write_text(RB_XML, encoding="utf-8")
+        cues.import_rb_xml(self.c, src)
+        orig = ET.parse(src).getroot().find("COLLECTION")[0]
+        node = self.export_node()
+        self.assertEqual([t.attrib for t in node.findall("TEMPO")], [t.attrib for t in orig.findall("TEMPO")])
+        key = lambda m: tuple(sorted(m.attrib.items()))
+        self.assertEqual(sorted(map(key, node.findall("POSITION_MARK"))), sorted(map(key, orig.findall("POSITION_MARK"))))
+        self.assertEqual([m.attrib for m in node.findall("POSITION_MARK")], [m.attrib for m in orig.findall("POSITION_MARK")])   # y en el mismo orden
+
+    def test_la_grilla_propia_sale_con_el_primer_beat_desde_cero(self):
+        beat = 60 / 120
+        cases = [(-0.002, 1), (-0.25, 2), (0.123, 1), (37.0 + 0.123, 1), (37.0 + 0.123, 3), (5.0, 4), (200.0, 2)]
+        for inizio, battito in cases:
+            cues.save_user_grid(self.c, self.t, inizio, 120.0, battito)
+            self.c.execute("UPDATE user_grids SET inizio=?, battito=? WHERE track_id=?", (inizio, battito, self.t))   # como quedó guardada antes de normalizar
+            tp = self.export_node().findall("TEMPO")
+            self.assertEqual(len(tp), 1)
+            out_i, out_b = float(tp[0].attrib["Inizio"]), int(tp[0].attrib["Battito"])
+            self.assertGreaterEqual(out_i, 0)
+            self.assertLess(out_i, beat + 1e-3, "tiene que ser el PRIMER beat")
+            k = round((out_i - inizio) / beat)                                    # mismos beats que la grilla original
+            self.assertAlmostEqual(inizio + k * beat, out_i, delta=0.0006)
+            self.assertEqual(out_b, (battito - 1 + k) % 4 + 1)
+
+    def test_al_guardar_tambien_se_normaliza_y_se_valida(self):
+        cues.save_user_grid(self.c, self.t, -0.002, 128.0, 3)
+        g = cues.user_grid(self.c, self.t)
+        self.assertGreaterEqual(g["inizio"], 0)
+        self.assertAlmostEqual(g["inizio"], 60 / 128 - 0.002, places=6)
+        self.assertEqual(g["battito"], 4)
+        for bad in ((float("nan"), 120, 1), (float("inf"), 120, 1), (0, float("nan"), 1), (0, 120, 0)):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                cues.save_user_grid(self.c, self.t, *bad)
+
+    def test_por_defecto_no_se_escribe_nada(self):
+        cues.save_user_grid(self.c, self.t, 0.3, 128.0, 1)
+        out = self.dir / "d.xml"
+        export_rekordbox.export(self.c, [self.crate], False, out)
+        self.assertEqual(ET.parse(out).getroot().find("COLLECTION")[0].findall("TEMPO"), [])

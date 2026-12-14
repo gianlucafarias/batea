@@ -24,7 +24,7 @@ from urllib.parse import unquote
 
 import numpy as np
 
-from . import anlz
+from . import anlz, timeline
 
 HOT_SLOTS = 8                       # pads A..H
 KIND_TO_NUM = {0: -1, 1: 0, 2: 1, 3: 2, 5: 3, 6: 4, 7: 5, 8: 6, 9: 7}
@@ -151,8 +151,22 @@ def _from_xml_row(r: sqlite3.Row) -> dict:
             "name": r["name"] or None, "rgb": rgb}
 
 
-def effective(c: sqlite3.Connection, tid: int) -> tuple[str, list[dict]]:
-    """('batea' | 'rekordbox-xml' | 'rekordbox' | 'none', cues ordenadas por posición)."""
+def _shift_cues(cs: list[dict], delta_ms: float) -> list[dict]:
+    return [{**q, "start_ms": round(q["start_ms"] + delta_ms, 3),
+             "end_ms": None if q.get("end_ms") is None else round(q["end_ms"] + delta_ms, 3)} for q in cs]
+
+
+def effective(c: sqlite3.Connection, tid: int, *, raw: bool = False) -> tuple[str, list[dict]]:
+    """('batea' | 'rekordbox-xml' | 'rekordbox' | 'none', cues ordenadas por posición), en la línea de tiempo de Batea.
+    Las que vienen de rekordbox se corren -rb_offset_ms (timeline.py). `raw=True`: tal cual las escribió rekordbox (para el XML)."""
+    source, out = _effective_raw(c, tid)
+    if raw or source in ("batea", "none"):
+        return source, out
+    off = timeline.offset_ms(c, tid)
+    return source, _shift_cues(out, -off) if off else out
+
+
+def _effective_raw(c: sqlite3.Connection, tid: int) -> tuple[str, list[dict]]:
     if c.execute("SELECT 1 FROM cue_overrides WHERE track_id=?", (tid,)).fetchone():
         rows = c.execute("SELECT kind, slot, start_ms, end_ms, name, color FROM user_cues WHERE track_id=? ORDER BY start_ms, id", (tid,)).fetchall()
         out = []
@@ -207,9 +221,14 @@ def reset_user(c: sqlite3.Connection, tid: int) -> None:
 
 
 # ------------------------------------------------------------------ grilla
-def xml_tempo(c: sqlite3.Connection, tid: int) -> list[dict]:
-    """La grilla tal como la escribió rekordbox (vacía si no se trajo el XML)."""
-    return [dict(r) for r in c.execute("SELECT inizio, bpm, metro, battito FROM rb_xml_tempo WHERE track_id=? ORDER BY idx", (tid,))]
+def _shift_tempo(segs: list[dict], delta_s: float) -> list[dict]:
+    return [{**t, "inizio": f"{float(t['inizio']) + delta_s:.3f}"} for t in segs] if delta_s else segs
+
+
+def xml_tempo(c: sqlite3.Connection, tid: int, *, raw: bool = False) -> list[dict]:
+    """La grilla del XML de rekordbox (vacía si no se trajo), en la línea de tiempo de Batea. `raw=True`: tal cual (para el XML)."""
+    segs = [dict(r) for r in c.execute("SELECT inizio, bpm, metro, battito FROM rb_xml_tempo WHERE track_id=? ORDER BY idx", (tid,))]
+    return segs if raw else _shift_tempo(segs, -(timeline.offset_ms(c, tid) or 0.0) / 1000.0)
 
 
 def user_grid(c: sqlite3.Connection, tid: int) -> dict | None:
@@ -217,13 +236,24 @@ def user_grid(c: sqlite3.Connection, tid: int) -> dict | None:
     return dict(r) if r else None
 
 
+def normalize_grid(inizio: float, bpm: float, battito: int) -> tuple[float, int]:
+    """El mismo reticulado de beats, pero anclado en el primer beat >= 0 (rekordbox no admite un Inizio negativo ni deja
+    sin grilla lo que está antes del beat elegido). Devuelve (inizio, battito) con el Battito de ese beat."""
+    beat = 60.0 / bpm
+    k = int(np.ceil(-inizio / beat - 1e-6))        # beats a correr (negativo: hay beats antes del elegido)
+    return max(0.0, inizio + k * beat), (battito - 1 + k) % 4 + 1
+
+
 def save_user_grid(c: sqlite3.Connection, tid: int, inizio: float, bpm: float, battito: int) -> None:
     """Grilla fija corregida a mano. Reemplaza a la de rekordbox en el XML y en la mezcla."""
-    if not 40 <= bpm <= 300:
+    if not (isinstance(bpm, (int, float)) and np.isfinite(bpm) and 40 <= bpm <= 300):
         raise ValueError("El BPM tiene que estar entre 40 y 300")
+    if not (isinstance(inizio, (int, float)) and np.isfinite(inizio)):
+        raise ValueError("El inicio de la grilla no es un número")
     if battito not in (1, 2, 3, 4):
         raise ValueError("El beat del compás va de 1 a 4")
-    c.execute("INSERT OR REPLACE INTO user_grids(track_id, inizio, bpm, battito) VALUES (?,?,?,?)", (tid, float(inizio), float(bpm), int(battito)))
+    inizio, battito = normalize_grid(float(inizio), float(bpm), int(battito))
+    c.execute("INSERT OR REPLACE INTO user_grids(track_id, inizio, bpm, battito) VALUES (?,?,?,?)", (tid, inizio, float(bpm), battito))
 
 
 def reset_user_grid(c: sqlite3.Connection, tid: int) -> None:
@@ -243,7 +273,7 @@ def grid_downbeats(g: dict, duration: float) -> list[float]:
     return out
 
 
-def pqtz_segments(anlz_dir: str | None) -> list[dict]:
+def pqtz_segments(anlz_dir: str | None, shift_s: float = 0.0) -> list[dict]:
     """Grilla del archivo de análisis (PQTZ), partida donde cambia el tempo. SOLO para mostrar: rekordbox parte la
     grilla con otro criterio (con su XML coincide en ~59 % de los temas), así que no se escribe en el XML."""
     if not anlz_dir:
@@ -263,7 +293,7 @@ def pqtz_segments(anlz_dir: str | None) -> list[dict]:
     last = None
     for r in raw:
         if int(r["tempo"]) != last:
-            out.append({"inizio": f"{int(r['time']) / 1000.0:.3f}", "bpm": f"{int(r['tempo']) / 100.0:.2f}", "metro": "4/4", "battito": str(int(r["beat"]))})
+            out.append({"inizio": f"{int(r['time']) / 1000.0 + shift_s:.3f}", "bpm": f"{int(r['tempo']) / 100.0:.2f}", "metro": "4/4", "battito": str(int(r["beat"]))})
             last = int(r["tempo"])
     return out
 
@@ -282,10 +312,16 @@ def _attrs(q: dict) -> dict:
 
 
 def track_payload(c: sqlite3.Connection, tid: int) -> dict:
-    """Lo que se escribe para un tema. `exact`: el tema está cubierto por el XML de rekordbox (grilla y cues exactas)."""
-    source, cues = effective(c, tid)
+    """Lo que se escribe para un tema. `exact`: el tema está cubierto por el XML de rekordbox (grilla y cues exactas).
+    Lo que viene de rekordbox va tal cual; lo de Batea (cues y grilla propias) se pasa a la línea de tiempo de rekordbox (+rb_offset_ms)."""
+    source, cues = effective(c, tid, raw=True)
+    off = timeline.offset_ms(c, tid) or 0.0
+    if source == "batea" and off:
+        cues = _shift_cues(cues, off)
     mine = user_grid(c, tid)
+    if mine:                                   # las grillas guardadas antes de normalizar pueden traer Inizio < 0 o a mitad del tema
+        mine["inizio"], mine["battito"] = normalize_grid(mine["inizio"] + off / 1000.0, mine["bpm"], mine["battito"])
     tempo = ([{"inizio": f"{mine['inizio']:.3f}", "bpm": f"{mine['bpm']:.2f}", "metro": "4/4", "battito": str(mine["battito"])}]
-             if mine else xml_tempo(c, tid))
+             if mine else xml_tempo(c, tid, raw=True))
     return {"source": source, "tempo": tempo, "marks": [_attrs(q) for q in cues], "grid_bpm": mine["bpm"] if mine else None,
             "exact": bool(mine) or c.execute("SELECT 1 FROM rb_xml_tracks WHERE track_id=?", (tid,)).fetchone() is not None}

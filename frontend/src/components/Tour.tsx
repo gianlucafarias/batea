@@ -12,52 +12,52 @@ interface Step { target?: string; title: string; body: string; openTrack?: boole
 const STEPS: Step[] = [
   {
     title: 'Bienvenido a Batea',
-    body: 'Batea se apoya en tu librería de rekordbox (o Traktor, Serato) para ayudarte a armar sets: ordenar tu música, saber qué tema va después y probar la mezcla antes de tocar. Nunca modifica tu librería. Son 9 pasos cortos.',
+    body: 'Armá sets con tu librería de rekordbox, Traktor o Serato: ordená tu música, mirá qué va después y probá la mezcla. Nunca la modifica.',
   },
   {
     target: 'nav-home',
     title: 'Bateas: tus cajas de discos',
-    body: 'Tus playlists y carpetas de rekordbox, como cajas para revolver. Abrí una para ver sus temas en lista o en portadas. También podés crear cajas propias.',
+    body: 'Tus playlists y carpetas, como cajas para revolver. También podés crear las tuyas.',
   },
   {
     target: 'universe',
     title: 'Universo: tu estilo',
-    body: 'Si tenés géneros que no mezclás entre sí (techno, cumbia, reggaetón…), elegí un universo con las cajas de un estilo. Así todo Batea, incluidas las sugerencias, solo mira esa música.',
+    body: 'Si tenés géneros que no mezclás (techno, cumbia…), elegí un universo: todo Batea mira solo esa música.',
   },
   {
     target: 'nav-map',
     title: 'Mapa',
-    body: 'Cada punto es un tema. Los que tocaste seguidos o comparten playlists quedan cerca. Tocá uno para ver con qué se conecta. Con la rueda Camelot buscás por tonalidad.',
+    body: 'Cada punto es un tema. Los que tocaste seguidos quedan cerca. Con la rueda Camelot buscás por tono.',
   },
   {
     target: 'nav-tagger',
     title: 'Etiquetar',
-    body: 'Clasificá rápido con el teclado: momento del set (warm-up, peak), vibra (dark, hipnótico) o si tiene voces. Cuantas más etiquetas, mejores las sugerencias.',
+    body: 'Clasificá con el teclado: momento del set, vibra, voces. Más etiquetas, mejores sugerencias.',
   },
   {
     target: 'nav-inbox',
     title: 'Analizar e importar',
-    body: 'Música que no está en tu programa de DJ: Batea la encuentra y calcula BPM, tonalidad, energía, intro y outro. Analiza de a un tema por vez para no trabar la Mac. Los temas de rekordbox usan el análisis de rekordbox.',
+    body: 'Batea encuentra la música que no está en tu programa y calcula BPM, tono, energía, intro y outro, de a un tema por vez.',
   },
   {
     target: 'recs',
     openTrack: true,
     title: 'Qué va después',
-    body: 'Al elegir un tema se abre su ficha, como esta. Abajo está "Qué va después": temas que encajan por BPM y tonalidad y son de tu mismo estilo (lo que ya tocaste, tus playlists y carpetas). Cada uno dice por qué. Con 👍 y 👎 Batea aprende.',
+    body: 'Cada tema tiene su ficha. Abajo, "Qué va después": temas que encajan por BPM y tono, cada uno con su porqué. Con 👍 y 👎 Batea aprende.',
   },
   {
-    title: 'Probar la mezcla',
-    body: 'En la ficha de un tema, "Probar mezcla" (o la tecla M) abre el laboratorio: elegís el tema que entra, lo ubicás en la grilla y escuchás la transición con EQ y crossfader antes del set.',
+    title: 'Probar mezcla',
+    body: '"Probar mezcla" (o la tecla M): elegís el tema que entra, lo ubicás en la grilla y escuchás la transición.',
   },
   {
     target: 'settings',
     title: 'Ajustes',
-    body: 'Qué programas lee Batea y cómo ver la tonalidad: Camelot (8A), clásica como rekordbox y los CDJ (Am) u Open Key como Traktor (1m). Es el mismo tono escrito distinto.',
+    body: 'Qué programas lee Batea y cómo ver el tono: Camelot (8A), clásica (Am) u Open Key (1m).',
   },
   {
     target: 'export',
     title: 'Exportar',
-    body: 'Llevá tus cajas a rekordbox (por XML), Traktor o Serato. Si te perdés, el botón Ayuda vuelve a mostrar este recorrido.',
+    body: 'Llevá tus cajas a rekordbox, Traktor o Serato. El botón Ayuda repite este recorrido.',
   },
 ]
 

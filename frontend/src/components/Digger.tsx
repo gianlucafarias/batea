@@ -1,3 +1,5 @@
+import { Chip, Pill } from './meta'
+import { TagChip } from './TagChip'
 import { ArtistLinks } from './Artist'
 import { AnalysisNotice } from './Analysis'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -5,7 +7,7 @@ import { usePlayer, useApp } from '../store'
 import type { Track } from '../types'
 import { cleanTitle, fmtBpm, fmtDate, fmtTime, hash } from '../util'
 import { EnergyMeter, KeyBadge, Sleeve, Stars } from './bits'
-import { IconMix, IconPause, IconPlay } from './icons'
+import { IconClock, IconList, IconMix, IconPause, IconPlay } from './icons'
 import { SourceBadges } from './SourceBadges'
 
 const BEHIND = 14
@@ -70,13 +72,13 @@ export function Digger({ tracks, crateName }: { tracks: Track[]; crateName: stri
   const boxH = BOTTOM + lift + size * 0.1
   const bins = Math.min(n, 240)
 
-  if (!n) return <div className="empty"><h3>Caja vacía</h3><p>No hay discos con estos filtros.</p></div>
+  if (!n) return <div className="empty"><h3>Caja vacía</h3></div>
 
   return (
     <div className={`digger${panelOpen ? ' solo' : ''}`}>
       <div className="dig-stage" ref={stage} tabIndex={0} onKeyDown={onKey}>
-        <div className="dig-hint"><span><kbd>↑</kbd><kbd>↓</kbd> o rueda para hojear</span><span><kbd>⏎</kbd> escuchar</span><span><kbd>i</kbd> ficha</span><span><kbd>m</kbd> mezclar</span></div>
-        <div className="dig-counter">{focus + 1} / {n.toLocaleString('es-AR')}</div>
+        <div className="dig-top"><div className="dig-hint"><Pill><kbd>↑</kbd><kbd>↓</kbd>Hojear</Pill><Pill><kbd>⏎</kbd>Escuchar</Pill><span className="hk2"><Pill><kbd>i</kbd>Ficha</Pill></span><span className="hk2"><Pill><kbd>m</kbd>Mezclar</Pill></span></div>
+        <div className="dig-counter"><Chip icon={<IconList size={13} />} n={focus + 1} unit={`de ${n.toLocaleString('es-AR')}`} /></div></div>
         <div className="dig-stack" style={{ ['--size' as string]: `${size}px`, bottom: BOTTOM }}>
           {tracks.slice(Math.max(0, focus - AHEAD), focus + BEHIND).map((tr, j) => {
             const i = Math.max(0, focus - AHEAD) + j
@@ -132,14 +134,14 @@ export function Digger({ tracks, crateName }: { tracks: Track[]; crateName: stri
             <h2 style={{ marginTop: 6 }}>{cleanTitle(t.title)}</h2>
             <div className="artist"><ArtistLinks artist={t.artist} fallback='Artista desconocido' /></div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="dig-actions">
             <button className="btn primary" disabled={!t.online} onClick={() => play(t)}>
-              {current?.id === t.id && playing ? <><IconPause size={13} /> Pausa</> : <><IconPlay size={13} /> Escuchar</>}
+              {current?.id === t.id && playing ? <><IconPause size={13} /> <span className="lbl">Pausa</span></> : <><IconPlay size={13} /> <span className="lbl">Escuchar</span></>}
             </button>
-            <button className="btn" onClick={() => select(t.id)}>Ficha</button>
-            <button className="btn" title="Probar mezcla (M)" onClick={() => openMixPicker(t.id)}><IconMix size={13} /> Probar mezcla</button>
+            <button className="btn" onClick={() => select(t.id)} title="Abrir la ficha (I)">Ficha</button>
+            <button className="btn mix" title="Probar mezcla (M)" aria-label="Probar mezcla" onClick={() => openMixPicker(t.id)}><IconMix size={13} /> <span className="lbl">Probar mezcla</span></button>
           </div>
-          {!t.online && <div className="faint" style={{ fontSize: 11.5, marginTop: -6 }}>Disco desconectado</div>}
+          {!t.online && <div style={{ marginTop: -6 }}><Pill tone="warn" sm>Disco desconectado</Pill></div>}
           <AnalysisNotice t={t} online={!!t.online} />
           <SourceBadges sources={t.sources} />
           <div className="stat-grid">
@@ -147,17 +149,17 @@ export function Digger({ tracks, crateName }: { tracks: Track[]; crateName: stri
             <div><span className="eyebrow">Tono</span><span><KeyBadge k={t.key} /></span></div>
             <div><span className="eyebrow">Largo</span><span className="v">{fmtTime(t.duration)}</span></div>
             <div><span className="eyebrow">Energía</span><span style={{ paddingTop: 3 }}><EnergyMeter value={t.energy} auto={!t.energy_user} /></span></div>
-            <div><span className="eyebrow">Intro</span><span className="v">{t.intro_bars ?? '–'}<small> compases</small></span></div>
-            <div><span className="eyebrow">Outro</span><span className="v">{t.outro_bars ?? '–'}<small> compases</small></span></div>
+            <div><span className="eyebrow">Intro</span><span className="v">{t.intro_bars != null ? <>{t.intro_bars}<small> compases</small></> : '–'}</span></div>
+            <div><span className="eyebrow">Outro</span><span className="v">{t.outro_bars != null ? <>{t.outro_bars}<small> compases</small></> : '–'}</span></div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Stars value={t.rating} />
-            <span className="muted" style={{ fontSize: 11.5 }}>agregado {fmtDate(t.date_added)}{t.play_count ? ` · ${t.play_count} veces` : ''}</span>
+            <div className="hm"><Pill icon={<IconClock size={13} />} title="Fecha en que se agregó a tu librería">{fmtDate(t.date_added)}</Pill>{t.play_count ? <Pill title="Veces que la tocaste">{t.play_count} {t.play_count === 1 ? 'vez' : 'veces'}</Pill> : null}</div>
           </div>
           {t.tags.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               {t.tags.map((id) => tagById.get(id)).filter(Boolean).map((tg) => (
-                <span key={tg!.id} className="chip on" style={{ ['--c' as string]: tg!.color ?? undefined }}>{tg!.name}</span>
+                <TagChip key={tg!.id} name={tg!.name} color={tg!.color} />
               ))}
             </div>
           )}

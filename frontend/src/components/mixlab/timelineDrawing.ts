@@ -2,10 +2,10 @@ import { dbToPos, evaluate, isEq, lanesOf, type Automation, type LaneGroup, type
 import { barAt, beatAt, type Deck, type Timing, type Transition } from './model'
 import type { Peaks } from './peaks'
 import type { CueDto } from '../../api'
-import { cueColor, cueLabel, rgba } from '../../lib/cues'
+import { bestSource, cuesOf, draw as drawWave, flatWaveform, paintCues, WaveLayer } from '../wave'
 
 export const RULER = 24
-const AUTOMATION_LANE = 66
+const AUTOMATION_LANE = 50
 
 export function lanes(height: number) {
   const middle = (height + RULER) / 2
@@ -45,47 +45,26 @@ interface Drawing {
   showCues: boolean
 }
 
+const layers = new WeakMap<Deck, WaveLayer>()
+
+/** La onda de un deck en su carril (A crece hacia arriba desde `laneY`, B hacia abajo), con el dibujo compartido de ./wave. */
 function waveform(
   ctx: CanvasRenderingContext2D, deck: Deck, peaks: Peaks | null,
   width: number, left: number, dt: number, laneY: number, height: number, direction: number,
   from: number, until: number,
 ): boolean {
-  const buckets = deck.w?.h
-  const bucketWidth = buckets?.length ? deck.w!.duration / buckets.length : Infinity
-  const samplesPerPixel = peaks ? dt * peaks.sampleRate : 0
-  let detail = peaks && dt < bucketWidth ? peaks.levels[0] : undefined
-  if (peaks && detail) {
-    for (const level of peaks.levels) {
-      if (level.block > samplesPerPixel) break
-      detail = level
-    }
-  }
-  if (!buckets && !detail) return false
-
-  const first = Math.max(0, Math.floor((from - left) / dt))
-  const last = Math.min(width, Math.ceil((until - left) / dt))
-  const blocksPerPixel = detail ? samplesPerPixel / detail.block : 0
-  const firstBlock = detail && peaks ? left * peaks.sampleRate / detail.block : 0
-  let lastColor = -2
-  for (let px = first; px < last; px++) {
-    const time = Math.max(from, left + (px + 0.5) * dt)
-    const colorIndex = buckets ? Math.min(buckets.length - 1, Math.floor(time / bucketWidth)) : -1
-    if (colorIndex !== lastColor) {
-      ctx.fillStyle = deck.colors[colorIndex] ?? (direction < 0 ? '#b8b0a4' : '#7dd3fc')
-      lastColor = colorIndex
-    }
-    let peak = colorIndex >= 0 ? buckets![colorIndex] / 255 : 0
-    if (detail) {
-      const start = Math.max(0, Math.floor(firstBlock + px * blocksPerPixel))
-      const end = Math.min(detail.max.length, Math.ceil(firstBlock + (px + 1) * blocksPerPixel))
-      let amplitude = 0
-      for (let i = start; i < end; i++) amplitude = Math.max(amplitude, detail.max[i], -detail.min[i])
-      peak = amplitude / 32767
-    }
-    const amp = Math.max(1, Math.min(1, peak * (detail ? 1.15 : 1)) * (height - 5))
-    ctx.fillRect(px, direction < 0 ? laneY - amp : laneY, 1, amp)
-  }
-  return Boolean(detail)
+  const src = bestSource(deck.w, deck.w2, peaks, null, flatWaveform(deck.dur))
+  if (!src) return false
+  let layer = layers.get(deck)
+  if (!layer) { layer = new WaveLayer(); layers.set(deck, layer) }
+  ctx.save()
+  ctx.translate(0, direction < 0 ? laneY - height : laneY)
+  drawWave(ctx, {
+    src, t0: left, t1: left + width * dt, w: width, h: height, dpr: ctx.getTransform().a,
+    half: direction < 0 ? 'up' : 'down', range: [from, until], layer, scroll: true,
+  })
+  ctx.restore()
+  return Boolean(peaks)
 }
 
 function grid(
@@ -125,30 +104,15 @@ function grid(
 
 /** Cues de un tema sobre su franja. `at` pasa el tiempo del tema al de la línea de tiempo; solo se dibujan las que suenan en la mezcla. */
 function cues(
-  ctx: CanvasRenderingContext2D, list: CueDto[], width: number, xAt: (t: number) => number, at: (s: number) => number,
-  from: number, until: number, top: number, bottom: number, labelY: number,
+  ctx: CanvasRenderingContext2D, list: CueDto[], width: number, left: number, dt: number, at: (s: number) => number,
+  from: number, until: number, top: number, bottom: number,
 ) {
-  ctx.font = '700 10px "JetBrains Mono Variable", monospace'
-  ctx.textAlign = 'left'
-  for (const q of list) {
-    const t = at(q.start_ms / 1000)
-    if (t < from - 1e-3 || t > until) continue
-    const x = xAt(t)
-    if (x < -40 || x > width + 40) continue
-    const c = cueColor(q)
-    if (q.end_ms != null) {
-      const x2 = xAt(at(q.end_ms / 1000))
-      ctx.fillStyle = rgba(c, 0.2)
-      ctx.fillRect(x, top, Math.max(2, x2 - x), bottom - top)
-    }
-    ctx.fillStyle = rgba(c, 0.9)
-    ctx.fillRect(Math.round(x), top, 2, bottom - top)
-    const label = cueLabel(q)
-    const w = ctx.measureText(label).width + 8
-    ctx.fillRect(Math.round(x), labelY, w, 13)
-    ctx.fillStyle = '#0e0d0c'
-    ctx.fillText(label, Math.round(x) + 4, labelY + 10)
-  }
+  const marks = cuesOf(list.filter((q) => { const t = at(q.start_ms / 1000); return t >= from - 1e-3 && t <= until }))
+    .map((q) => ({ ...q, t: at(q.t), end: q.end != null ? at(q.end) : null }))
+  ctx.save()
+  ctx.translate(0, top)
+  paintCues(ctx, { w: width, h: bottom - top, t0: left, t1: left + width * dt, dpr: ctx.getTransform().a }, marks, { flags: true, rows: 2 })
+  ctx.restore()
 }
 
 export function drawTimeline(
@@ -182,8 +146,8 @@ export function drawTimeline(
   grid(ctx, B, width, (left - bOrigin) * rate, dt * rate, barAt(B.db, bStart), bTop, height, true, tx)
 
   if (d.showCues) {
-    cues(ctx, d.cuesA, width, xAt, (v) => v, 0, durA, RULER, aBottom, RULER + 2)
-    cues(ctx, d.cuesB, width, xAt, (v) => bOrigin + v / rate, cueT, endB, bTop, height, height - 15)
+    cues(ctx, d.cuesA, width, left, dt, (v) => v, 0, durA, RULER, aBottom)
+    cues(ctx, d.cuesB, width, left, dt, (v) => bOrigin + v / rate, cueT, endB, bTop, height)
   }
 
   ctx.fillStyle = '#ff7a458c'

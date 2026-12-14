@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { TagChip } from './TagChip'
 import { Seg } from '../lib/Seg'
 import { spring, usePresence } from '../lib/motion'
 import { CORE_SOURCES, sourceLabel } from '../sources'
@@ -109,13 +110,13 @@ export function FilterBar({ filters, onChange, onSaveSmart, counts }: Props) {
 
   return (
     <>
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+      <div className="searchbox" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <IconSearch size={14} style={{ position: 'absolute', left: 9, color: 'var(--faint)' }} />
         <input className="input search" style={{ paddingLeft: 28 }} placeholder="Buscar tema, artista, sello…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div style={{ position: 'relative' }}>
-        <button className={`btn sm${active.length ? ' primary' : ''}`} onClick={() => setOpen(!open)}>
-          <IconFilter size={14} /> Filtros{active.length ? ` · ${active.length}` : ''}
+        <button className={`btn sm${active.length ? ' primary' : ''}`} onClick={() => setOpen(!open)} title="Filtros" aria-label="Filtros">
+          <IconFilter size={14} /> <span className="filt-lbl">Filtros</span>{active.length ? <span className="cnt on">{active.length}</span> : null}
         </button>
         {popShown && (
           <div className={`filter-pop${popClosing ? ' closing' : ''}`} ref={popRef}>
@@ -154,37 +155,31 @@ export function FilterBar({ filters, onChange, onSaveSmart, counts }: Props) {
                     const exc = filters.not_tags?.map(Number).includes(t.id)
                     const n = counts ? counts.get(t.id) ?? 0 : t.count
                     return (
-                      <button
-                        key={t.id}
-                        className={`chip${inc ? ' on' : ''}`}
-                        style={{ ['--c' as string]: t.color ?? undefined, textDecoration: exc ? 'line-through' : undefined, opacity: exc ? 0.7 : !n && !inc ? 0.4 : 1 }}
-                        title={`${n} ${n === 1 ? 'tema' : 'temas'} de los que estás viendo · click: incluir · Alt+click: excluir`}
+                      <TagChip
+                        key={t.id} name={t.name} color={t.color} on={inc} count={n} excluded={exc} muted={!n && !inc}
+                        title={`${n} ${n === 1 ? 'tema' : 'temas'}. Alt+click: excluir`}
                         onClick={(e) => {
                           if (e.altKey) set({ not_tags: toggleIn(filters.not_tags, t.id) as number[], tags: (filters.tags ?? []).filter((x) => Number(x) !== t.id) })
                           else set({ tags: toggleIn(filters.tags?.map(Number), t.id) as number[], not_tags: (filters.not_tags ?? []).filter((x) => Number(x) !== t.id) })
                         }}
-                      >
-                        <span className="dot" style={{ background: t.color ?? 'var(--muted)' }} />{t.name}
-                        <span className="faint num" style={{ fontSize: 10 }}>{n}</span>
-                      </button>
+                      />
                     )
                   })}
                 </div>
               </div>
             ))}
-            <div className="faint" style={{ fontSize: 11 }}>Alt+click en una etiqueta para excluirla.</div>
           </div>
         )}
       </div>
       <div className="active-filters">
         {active.map((a, i) => (
-          <button key={i} className="chip on" style={{ ['--c' as string]: a.color }} onClick={a.clear}>{a.label}<IconX size={11} /></button>
+          <TagChip key={i} name={a.label} color={a.color} on onClick={a.clear} title="Quitar este filtro"><IconX size={11} /></TagChip>
         ))}
       </div>
       {hasAny && (
         <>
           <button className="btn ghost sm" onClick={() => onChange({})}>Limpiar</button>
-          {onSaveSmart && <button className="btn ghost sm" onClick={onSaveSmart}>Guardar como caja inteligente</button>}
+          {onSaveSmart && <button className="btn ghost sm" onClick={onSaveSmart} title="Guardar como caja inteligente">Guardar filtro</button>}
         </>
       )}
     </>

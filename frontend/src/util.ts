@@ -60,6 +60,41 @@ export function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('es-AR')} ${n === 1 ? one : many}`
 }
 
+function formatDuration(seconds: number, style: 'compact' | 'spoken'): string {
+  const rounded = Math.round(seconds)
+  if (rounded < 60) return style === 'spoken' ? `unos ${rounded} s` : `~${rounded} s`
+  const minutes = Math.round(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (style === 'compact') return hours ? `~${hours} h${rest ? ` ${rest} min` : ''}` : `~${minutes} min`
+  if (hours) return `aprox. ${hours} h${rest ? ` y ${rest} min` : ''}`
+  return minutes === 1 ? 'alrededor de 1 minuto' : `unos ${minutes} minutos`
+}
+
+export const ANALYSIS_SECONDS = { music: 6, quality: 3.6 }
+
+export function qualityEstimate(count: number): string {
+  return formatDuration(count * ANALYSIS_SECONDS.quality, 'compact')
+}
+
+export function analysisSummary(musicCount: number, qualityCount: number): string {
+  const seconds = musicCount * ANALYSIS_SECONDS.music + qualityCount * ANALYSIS_SECONDS.quality
+  if (!seconds) return '0 temas'
+  const parts: string[] = []
+  if (musicCount) {
+    const music = musicCount === 1 || qualityCount
+      ? plural(musicCount, 'tema', 'temas')
+      : musicCount.toLocaleString('es-AR')
+    parts.push(`${music} con BPM y estructura`)
+  }
+  if (qualityCount) {
+    const quality = qualityCount === 1 ? '1 tema' : qualityCount.toLocaleString('es-AR')
+    parts.push(`${quality} con calidad`)
+  }
+  parts.push(formatDuration(seconds, 'spoken'))
+  return parts.join(', ')
+}
+
 export function cleanTitle(t: string | null | undefined): string {
   if (!t) return 'Sin título'
   return t.replace(/\s*-\s*www\.[^\s]+/gi, '').replace(/^\s*(?:y2mate\.(?:com|is)|www\.\S+)\s*-\s*/i, '').replace(/^\d{1,3}[.\s-]+\s*/, '').trim() || t

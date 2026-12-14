@@ -61,7 +61,7 @@ export function AboutPanel() {
           <b>Presentación</b>
           <button className="btn sm" onClick={() => { setSettings(null); setWelcome('replay') }}>Ver la presentación</button>
         </div>
-        <p className="about-line muted">El recorrido de bienvenida por Batea, por si querés repasarlo.</p>
+        <p className="about-line muted">El recorrido de bienvenida.</p>
       </div>
 
       <div className="about-update">
@@ -82,12 +82,11 @@ export function AboutPanel() {
               {up.st.state === 'ready' && <><span className="about-line" style={{ flex: 1 }}><b>Actualización lista.</b> Reiniciá para instalarla.</span><button className="btn primary sm" disabled={up.restarting} onClick={() => void up.restart()}>{up.restarting ? 'Reiniciando…' : 'Reiniciar ahora'}</button></>}
               {up.st.state === 'error' && <><span className="about-line" style={{ flex: 1, color: 'var(--accent)' }}>{up.st.error}</span><button className="btn primary sm" onClick={up.manual}>Descargar a mano</button></>}
             </div>
-            <p className="faint" style={{ margin: 0, fontSize: 12 }}>Tu librería y tus datos no se tocan al actualizar.</p>
           </>
         ) : offline ? (
           <p className="about-line">No pude conectarme para comprobarlo. Probá de nuevo con internet.</p>
         ) : update?.latest ? (
-          <p className="about-line">{checked || last ? 'Estás al día: tenés la última versión.' : 'Todavía no se comprobó.'}</p>
+          <p className="about-line">{checked || last ? 'Estás al día.' : 'Todavía no se comprobó.'}</p>
         ) : (
           <p className="about-line muted">{update ? 'Todavía no se comprobó.' : 'Cargando…'}</p>
         )}

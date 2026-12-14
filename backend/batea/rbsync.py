@@ -6,6 +6,7 @@ usa la exportación XML (ver export.py), que es el camino oficial.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 from collections import Counter
@@ -14,11 +15,57 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anlz, config, db, features, keys, titles, universe
+from . import anlz, config, db, features, keys, plataforma, titles, universe
 from .sources import importer
 from .jobs import Job
 
 COLOR_NAMES = {"1": "pink", "2": "red", "3": "orange", "4": "yellow", "5": "green", "6": "aqua", "7": "blue", "8": "purple"}
+
+
+class BaseAbierta(OSError):
+    """rekordbox tiene la base abierta y no deja copiarla (Windows)."""
+
+
+MENSAJE_BASE_ABIERTA = "rekordbox tiene la base abierta: hay que cerrarlo y sincronizar de nuevo"
+
+
+def _abrir_compartido(origen: Path):
+    """Abre un archivo para leer permitiendo que otro programa lo tenga abierto (solo Windows; A VERIFICAR con rekordbox real).
+
+    Es CreateFileW con FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: si el otro programa lo abrió con
+    esos permisos, se puede leer aunque shutil.copy2 reciba "acceso denegado".
+    """
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    GENERIC_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL = 0x80000000, 3, 0x80
+    FILE_SHARE_ALL = 0x1 | 0x2 | 0x4
+    handle = kernel32.CreateFileW(str(origen), GENERIC_READ, FILE_SHARE_ALL, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY), "rb")
+
+
+def copiar(origen: Path, destino: Path) -> None:
+    """shutil.copy2. En Windows, si rekordbox tiene el archivo abierto (PermissionError), lo copia compartiendo el acceso;
+    si tampoco así se puede, avisa que hay que cerrar rekordbox."""
+    try:
+        shutil.copy2(origen, destino)
+        return
+    except PermissionError:
+        if not plataforma.ES_WINDOWS:
+            raise
+    try:
+        with _abrir_compartido(origen) as src, open(destino, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        shutil.copystat(origen, destino)
+    except OSError as e:
+        raise BaseAbierta(MENSAJE_BASE_ABIERTA) from e
 
 
 def rekordbox_available() -> bool:
@@ -33,7 +80,7 @@ def snapshot() -> Path:
         s = src / name
         d = dst / name
         if s.exists():
-            shutil.copy2(s, d)
+            copiar(s, d)
         elif d.exists():
             d.unlink()
     return dst / "master.db"
@@ -357,5 +404,5 @@ def analyze_from_anlz(c: sqlite3.Connection, job: Job | None, p0: float, p1: flo
 
 
 def recompute_energy(c: sqlite3.Connection) -> None:
-    """Energía 1-10 relativa a TU librería (por percentiles); ver features.rank_energy."""
+    """Actualiza la escala continua de energía y su versión entera para la biblioteca."""
     features.rank_energy(c)

@@ -15,6 +15,7 @@ from collections.abc import Set
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from batea import plataforma
 from batea.keys import camelot_from_pitch
 
 from .base import (
@@ -105,8 +106,8 @@ def _traktor_folders() -> list[Path]:
 
 def _app_running() -> bool:
     try:
-        result = subprocess.run(
-            ["pgrep", "-f", r"[Tt]raktor[^/]*[.]app/Contents/MacOS/"],
+        result = plataforma.procesos(
+            "-f", r"[Tt]raktor[^/]*[.]app/Contents/MacOS/", ejecutable="pgrep", programa="traktor",
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=2,
@@ -203,7 +204,7 @@ def _snapshot_collection(source: Path, directory: Path, warnings: list[str], *, 
                 ET.parse(backup_copy)
             except _XML_ERRORS:
                 continue
-            backup_copy.replace(target)
+            plataforma.reemplazar(backup_copy, target)
             warnings.append(f"Se usó el respaldo {backup.name} para la colección de {source.parent.name}.")
             return
         if required:

@@ -498,6 +498,18 @@ def ver_tema(c: sqlite3.Connection, tid: int) -> str:
         out.append(", ".join(f"{k}: {v}" for k, v in meta.items()))
     if extra["notes"]:
         out.append(f"Tus notas: {extra['notes']}")
+    qrow = c.execute("SELECT info, measure FROM track_quality WHERE track_id=?", (tid,)).fetchone()
+    if qrow:   # puntuación de calidad para el club (quality.py); sin escucha es provisional
+        import json
+
+        from . import quality
+        q = quality.score(json.loads(qrow["info"]), json.loads(qrow["measure"]) if qrow["measure"] else None)
+        if q and q["score"] is None:
+            out.extend(i["text"] for i in q["items"])
+        elif q:
+            why = [i["text"] for i in q["items"] if i["level"] in ("bad", "warn")]
+            out.append(f"Calidad: {str(q['score']).replace('.', ',')}/10 ({q['label']}{', provisional: sin escuchar' if q['provisional'] else ''})"
+                       + (" · " + " ".join(why) if why else ""))
     if tags:
         out.append("Etiquetas: " + ", ".join(f"{r['name']} ({r['category']})" for r in tags))
     pl = [f"caja {r['id']} {r['name']}" for r in crates if r["kind"] != "session"]

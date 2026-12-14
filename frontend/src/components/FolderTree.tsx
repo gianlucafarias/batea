@@ -50,7 +50,7 @@ function Node({ n, depth, open, toggle }: { n: FolderNode; depth: number; open: 
           ? <IconChevron size={12} className={`caret${isOpen ? ' open' : ''}`} onClick={(e) => { e.stopPropagation(); toggle(n.p) }} />
           : <span style={{ width: 12, flex: 'none' }} />}
         <span className="ellipsis">{n.n}</span>
-        <span className="count">{n.off ? 'desconectado' : n.c.toLocaleString('es-AR')}</span>
+        {!n.off && <span className="count">{n.c.toLocaleString('es-AR')}</span>}
       </div>
       {isOpen && n.k?.map((k) => <Node key={k.p} n={k} depth={depth + 1} open={open} toggle={toggle} />)}
     </>

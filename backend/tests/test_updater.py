@@ -65,6 +65,7 @@ class DemoTests(unittest.TestCase):
             updater._set(state="idle", version=None, progress=0.0)
 
 
+@unittest.skipUnless(sys.platform == "darwin", "solo macOS: codesign y hdiutil")
 class VerifyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -111,6 +112,7 @@ class VerifyTests(unittest.TestCase):
         self.assertNotIn(str(dmg), mounted)                                    # el .dmg se desmontó
 
 
+@unittest.skipUnless(sys.platform == "darwin", "solo macOS: script bash y /bin/sleep")
 class SwapTests(unittest.TestCase):
     def run_script(self, app, staged, wait=0.6):
         proc = subprocess.Popen(["/bin/sleep", str(wait)])
@@ -143,6 +145,7 @@ class SwapTests(unittest.TestCase):
             self.assertEqual((app / "Contents" / "Resources" / "marker.txt").read_text(), "1.0.0")
 
 
+@unittest.skipUnless(sys.platform == "darwin", "solo macOS: usa una .app falsa con /usr/bin/true")
 class ResumeTests(unittest.TestCase):
     def test_ofrece_reiniciar_si_quedo_una_actualizacion_y_limpia_lo_viejo(self):
         with tempfile.TemporaryDirectory() as tmp:

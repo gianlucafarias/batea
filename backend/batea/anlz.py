@@ -45,6 +45,15 @@ class Curves:
     downbeats: np.ndarray | None
 
 
+def shift_curves(c: "Curves", off_s: float) -> "Curves":
+    """Pasa las curvas de la línea de tiempo de rekordbox a la de Batea (timeline.py): se pierden los primeros `off_s` segundos."""
+    k = int(round(off_s * c.rate))
+    if k <= 0:
+        return c
+    cut = lambda a: None if a is None else a - off_s
+    return Curves(c.rate, c.height[k:], c.bands[k:], cut(c.beats), cut(c.downbeats))
+
+
 def _read(path: Path) -> bytes | None:
     try:
         return path.read_bytes()

@@ -7,7 +7,7 @@ export type AState = 'now' | 'queued' | 'pending' | 'error' | 'rb' | null
 export function useAnalysisState(t: Pick<Track, 'id' | 'unanalyzed'> | null | undefined): AState {
   const q = useApp((s) => s.analysisQueue)
   if (!t) return null
-  if (q.now === t.id) return 'now'
+  if (q.now_kind === 'music' && q.now === t.id) return 'now'
   if (q.ids.includes(t.id)) return 'queued'
   return t.unanalyzed ?? null
 }
@@ -33,21 +33,21 @@ export function AnalysisBadge({ t }: { t: Pick<Track, 'id' | 'unanalyzed'> }) {
 /** Aviso en la ficha del tema, con el botón para analizarlo. */
 export function AnalysisNotice({ t, online }: { t: Pick<Track, 'id' | 'unanalyzed'>; online: boolean }) {
   const st = useAnalysisState(t)
-  const analyze = useApp((s) => s.analyzeTracks)
+  const analyzeTracks = useApp((s) => s.analyzeTracks)
   if (!st) return null   // analizado: no se muestra nada
   const text = {
     now: ['Analizando…', ''],
-    queued: ['En espera', ''],
+    queued: ['En la fila…', ''],
     pending: ['Sin analizar', ''],
-    error: ['No se pudo analizar', 'Puede que el archivo esté dañado.'],
-    rb: ['Sin analizar en rekordbox', 'Analizalo ahí y sincronizá.'],
+    error: ['No se pudo analizar', ''],
+    rb: ['Sin analizar en rekordbox', 'Analizalo ahí y sincronizá'],
   }[st]
   return (
     <div className={`anotice ${st}`}>
       <span><b>{text[0]}</b>{text[1] && <><br /><span className="muted" style={{ fontSize: 11.5 }}>{text[1]}</span></>}</span>
       {(st === 'pending' || st === 'error') && (
         <button className="btn sm primary" disabled={!online} title={online ? undefined : 'El archivo no está disponible'}
-          onClick={() => analyze([t.id])}>
+          onClick={() => analyzeTracks([t.id])}>
           {st === 'error' ? 'Reintentar' : 'Analizar'}
         </button>
       )}

@@ -14,9 +14,13 @@ export function stretch(channels: Float32Array[], sampleRate: number, rate: numb
   const out = channels.map(() => new Float32Array(outLength))
   if (!length || !outLength) return out
 
-  // la correlación se mide sobre la suma de canales
-  const mono = new Float32Array(length)
-  for (const ch of channels) for (let i = 0; i < length; i++) mono[i] += ch[i]
+  // la correlación se mide sobre la suma de canales, calculada al vuelo (sin un arreglo mono completo: ahorra ~70 MB por tema).
+  // Math.fround reproduce exacto el redondeo a float32 de la suma acumulada de antes, así el resultado es idéntico.
+  const c0 = channels[0], c1 = channels[1], many = channels.length > 2
+  const mono = (i: number): number => {
+    if (many) { let v = 0; for (const ch of channels) v = Math.fround(v + ch[i]); return v }
+    return c1 ? Math.fround(c0[i] + c1[i]) : c0[i]
+  }
 
   const fadeIn = new Float32Array(overlap)
   for (let i = 0; i < overlap; i++) fadeIn[i] = 0.5 - 0.5 * Math.cos(Math.PI * (i + 0.5) / overlap)
@@ -25,7 +29,7 @@ export function stretch(channels: Float32Array[], sampleRate: number, rate: numb
   const score = (ref: Float32Array, at: number) => {
     let corr = 0, norm = 1e-9
     for (let i = 0; i < overlap; i += 2) {
-      const v = mono[at + i]
+      const v = mono(at + i)
       corr += v * ref[i]
       norm += v * v
     }
@@ -39,7 +43,7 @@ export function stretch(channels: Float32Array[], sampleRate: number, rate: numb
     let start = nominal
     if (j > 0) {
       // lo que seguía al segmento anterior: el empalme ideal
-      for (let i = 0; i < overlap; i++) tail[i] = mono[prev + seq - overlap + i] ?? 0
+      for (let i = 0; i < overlap; i++) { const at = prev + seq - overlap + i; tail[i] = at < length ? mono(at) : 0 }
       const lo = Math.max(0, nominal - (seek >> 1)), hi = Math.min(length - seq, nominal + (seek >> 1))
       if (hi >= lo) {
         let best = lo, bestScore = -Infinity

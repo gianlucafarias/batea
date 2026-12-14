@@ -104,7 +104,7 @@ function Knob({ db, band, side, held, touch, change }: {
   return (
     <div className="mx-eq-band">
       <span className="mx-eq-label">{bandLabels[band]}</span>
-      <div className={`mx-knob${db === KILL ? ' is-killed' : ''}${held ? ' is-held' : ''}`} title={`${label} · ${bandFrequencies[band]}${held ? ' · a mano hasta que pauses' : ''}`}
+      <div className={`mx-knob${db === KILL ? ' is-killed' : ''}${held ? ' is-held' : ''}`} title={`${label}\n${bandFrequencies[band]}${held ? '\nA mano hasta que pauses' : ''}`}
         tabIndex={0} role="slider" aria-label={label} aria-valuemin={KILL} aria-valuemax={6}
         aria-orientation="vertical" aria-valuenow={db} aria-valuetext={dbText(db)} style={{ '--angle': `${angle}deg` } as CSSProperties}
         onPointerDown={(e) => {
@@ -148,7 +148,7 @@ export function DeckEQ({ side, eq, held, onTouch, onChange }: {
 
 interface FaderProps { value: number; auto: boolean; held?: boolean; onTouch: () => number; onChange: (v: number) => void }
 
-function Crossfader({ value, auto, held, onTouch, onChange }: FaderProps) {
+export function Crossfader({ value, auto, held, onTouch, onChange }: FaderProps) {
   const track = useRef<HTMLDivElement>(null)
   const drag = useRef<{ pointer: number; left: number; width: number; offset: number } | null>(null)
   const getValue = (ratio: number, width: number) => Math.abs(ratio - 0.5) * width <= 6 ? 0.5 : clamp(ratio, 0, 1)

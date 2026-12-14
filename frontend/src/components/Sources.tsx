@@ -4,7 +4,8 @@ import { crateSource, isActiveJob, isQueuedJob, legacyRekordbox, pickSourcePath,
 import { useApp } from '../store'
 import type { Job } from '../types'
 import { CuesSection } from './CuesSection'
-import { IconPlus, IconSync } from './icons'
+import { IconClock, IconDrive, IconPlus, IconSync } from './icons'
+import { Pill } from './meta'
 
 const DISMISSED_KEY = 'batea.sources.dismissed'
 const relativeTime = new Intl.RelativeTimeFormat('es-AR', { style: 'short' })
@@ -191,7 +192,7 @@ function TraktorLive() {
 
   return (
     <div className="traktor-live">
-      <p>Traktor no avisa qué suena hasta que se cierra. Para saberlo en vivo, Traktor le transmite a Batea por <b>Broadcasting</b>: solo viaja el nombre de cada tema, dentro de tu Mac.</p>
+      <p>Traktor avisa qué suena por <b>Broadcasting</b>. Solo viaja el nombre del tema, dentro de tu Mac.</p>
       <ol className="traktor-live-steps">
         <li>En Traktor, abrí <b>Preferences → Broadcasting</b> y completá estos datos:</li>
       </ol>
@@ -207,7 +208,7 @@ function TraktorLive() {
         ))}
       </dl>
       <ol className="traktor-live-steps" start={2}>
-        <li>Tocá el botón de Broadcasting (la antena) arriba a la derecha en Traktor. Hacelo en cada sesión.</li>
+        <li>Prendé Broadcasting (la antena, arriba a la derecha) en cada sesión.</li>
       </ol>
       <div role="status" className={error ? 'traktor-live-error' : 'muted'}>
         <div>{error || (connected ? 'Conectado con Traktor' : 'Esperando a Traktor…')}</div>
@@ -218,10 +219,10 @@ function TraktorLive() {
 }
 
 const LIVE_APPS: { id: LiveApp; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Detectar solo', hint: 'Lee el programa que esté abierto. Si hay más de uno, el que usaste último.' },
-  { id: 'rekordbox', label: 'rekordbox', hint: 'Mira qué tema está cargado en cada deck y el historial de la sesión.' },
-  { id: 'serato', label: 'Serato', hint: 'Lee el historial que Serato va anotando mientras tocás.' },
-  { id: 'traktor', label: 'Traktor', hint: 'Necesita un paso en Traktor: abajo te explico cómo.' },
+  { id: 'auto', label: 'Detectar solo', hint: 'El que esté abierto; si hay varios, el último que usaste.' },
+  { id: 'rekordbox', label: 'rekordbox', hint: 'Lee los decks y el historial.' },
+  { id: 'serato', label: 'Serato', hint: 'Lee el historial de la sesión.' },
+  { id: 'traktor', label: 'Traktor', hint: 'Necesita un paso en Traktor (abajo).' },
 ]
 
 /** Ajuste general de "Saber qué suena" (ícono de la barra de menú): prendido/apagado y de qué programa leer. */
@@ -245,7 +246,7 @@ function LiveSection() {
       <div className="source-line">
         <div className="source-info">
           <b>Saber qué suena</b>
-          <span className="muted">Muestra en la barra de menú el tema que estás tocando y qué poner después.</span>
+          <span className="muted">En la barra de menú: qué suena y qué sigue.</span>
         </div>
         <button type="button" role="switch" className="switch" aria-label="Saber qué suena" aria-checked={live.enabled} disabled={pending} onClick={() => void save({ enabled: !live.enabled })}>
           <i />
@@ -282,7 +283,7 @@ export function SourcesPanel() {
         <div className="source-line">
           <div className="source-info">
             <b>{name}</b>
-            <span className="muted">{syncJob ? (isQueuedJob(syncJob) ? 'En espera…' : 'Leyendo…') : sourceStatus(source)}</span>
+            <span><Pill tone={!source.found ? 'warn' : syncJob ? 'info' : source.app_running ? 'warn' : 'neutral'} icon={source.found && !syncJob && !source.app_running ? <IconClock size={12} /> : undefined}>{syncJob ? (isQueuedJob(syncJob) ? 'En espera…' : 'Leyendo…') : sourceStatus(source)}</Pill></span>
           </div>
           {source.enabled ? (
             <button className="btn sm" disabled={!source.found || !!syncJob || pending} onClick={() => void run(async () => {
@@ -298,7 +299,7 @@ export function SourcesPanel() {
             {source.locations.length > 0 && (
               <details>
                 <summary>{source.locations.length > 1 ? 'Dónde están' : 'Dónde está'}</summary>
-                {source.locations.map(({ path, volume }) => <div className="muted" key={path}>{volume ? `${volume} · ` : ''}<code>{path}</code></div>)}
+                {source.locations.map(({ path, volume }) => <div className="src-loc" key={path}>{volume ? <Pill icon={<IconDrive size={12} />}>{volume}</Pill> : null}<code>{path}</code></div>)}
               </details>
             )}
             <button className="btn ghost sm" disabled={pending || !!syncJob} onClick={() => { setMenu(null); void locate(source) }}>Cambiar carpeta…</button>
@@ -313,7 +314,7 @@ export function SourcesPanel() {
     <div className="settings-sources">
       {!legacy && (
         <div className="source-line">
-          <span className="muted">Batea lee una copia de cada programa y nunca les cambia nada.</span>
+          <span className="muted">Batea solo lee una copia; no cambia nada.</span>
           <button className="btn sm" disabled={pending || Boolean(syncing.size) || !enabled.some((source) => source.found)} onClick={() => void syncAll()}>
             <IconSync size={13} /> Actualizar todos
           </button>

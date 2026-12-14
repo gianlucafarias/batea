@@ -5,10 +5,12 @@ import os
 import sys
 from pathlib import Path
 
+from . import plataforma
+
 HOME = Path.home()
 
 # Datos propios de Batea (nunca dentro de la carpeta de rekordbox)
-APP_DIR = Path(os.environ.get("BATEA_HOME", HOME / "Library" / "Application Support" / "Batea"))
+APP_DIR = Path(os.environ.get("BATEA_HOME", plataforma.carpeta_datos_defecto()))
 DB_PATH = APP_DIR / "batea.db"
 CACHE_DIR = APP_DIR / "cache"
 ARTWORK_CACHE = CACHE_DIR / "artwork"
@@ -17,7 +19,7 @@ SOURCES_DIR = APP_DIR / "sources"           # copias de las librerías de otros 
 EXPORT_DIR = Path(os.environ.get("BATEA_EXPORT_DIR", HOME / "Music" / "Batea"))
 
 # rekordbox 6/7 (solo lectura: siempre se trabaja sobre una copia)
-RB_DIR = Path(os.environ.get("BATEA_RB_DIR", HOME / "Library" / "Pioneer" / "rekordbox"))
+RB_DIR = Path(os.environ.get("BATEA_RB_DIR", plataforma.carpeta_rekordbox_defecto()))
 RB_SHARE = RB_DIR / "share"
 
 AUDIO_EXTS = {".mp3", ".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp4", ".ogg"}

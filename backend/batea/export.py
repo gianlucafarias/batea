@@ -17,7 +17,7 @@ _TARGETS = {
         label="rekordbox", format="XML",
         carries=["Las cajas, en orden", "Rating, comentario y color", "BPM y tono", "Tus etiquetas, en el comentario (si lo marcás)"],
         loses=["Cues y grillas"],
-        how_to_load="En rekordbox: Preferencias → Avanzado → Base de datos → rekordbox xml, y elegí el archivo. Las cajas aparecen en la barra lateral.",
+        how_to_load="En rekordbox: Preferences → Bridge → Imported Library, y elegí el archivo. Las cajas aparecen en «rekordbox xml», en la barra lateral.",
     ),
     "traktor": dict(
         label="Traktor", format="NML",

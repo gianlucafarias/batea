@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, type CueDto } from '../api'
 import { audioClock, useApp, usePlayer } from '../store'
-import { cueColor, cueLabel, rgba } from '../lib/cues'
+import { bestSource, cuesOf, draw, palette, useWave2, WaveLayer, type WaveGrid } from './wave'
+import { rgba } from './wave/palette'
 import type { Track, Waveform as WF } from '../types'
 
 // Solo se guardan las waveforms que existen: un tema sin analizar no tiene, pero puede tenerla
@@ -45,8 +46,8 @@ interface Props {
   onSeek?: (fraction: number) => void
   introBars?: number | null
   outroBars?: number | null
-  mirrored?: boolean
   cues?: CueDto[]             // marcas: hot cues, memory cues y loops
+  id?: number | null          // el tema: con él se pide la waveform de alta resolución
 }
 
 /** Las cues de un tema (de rekordbox o editadas en Batea); se vuelven a pedir cuando se guardan cambios. */
@@ -62,96 +63,53 @@ export function useCues(id: number | null | undefined): CueDto[] {
   return cues
 }
 
-/** Waveform de 3 bandas: graves en naranja, medios en papel, agudos en celeste. Marca frases de 16 compases. */
-export function Waveform({ data, progress = 0, onSeek, introBars, outroBars, mirrored = true, cues }: Props) {
+/** Waveform de un tema (panel, Tagger, overlays): un envoltorio del dibujo compartido de components/wave. */
+export function Waveform({ data, progress = 0, onSeek, introBars, outroBars, cues, id }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-
+  const layer = useRef<WaveLayer | null>(null)
+  const w2 = useWave2(id)
+  const src = useMemo(() => bestSource(data, w2), [data, w2])
+  const bars = data?.downbeats
+  const grid = useMemo<WaveGrid | null>(() => (bars && bars.length > 8 ? { bars, mode: 'phrases' } : null), [bars])
+  const marks = useMemo(() => (cues?.length ? cuesOf(cues) : undefined), [cues])
+  const paint = () => {
+    const cv = ref.current
+    if (!cv) return
+    const dpr = window.devicePixelRatio || 1
+    const w = cv.clientWidth, h = cv.clientHeight
+    if (!w || !h) return
+    // reasignar el tamaño borra y reserva el canvas de nuevo: solo cuando cambió de verdad
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr) }
+    const ctx = cv.getContext('2d')!
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    if (!src) {
+      ctx.fillStyle = rgba(palette().text, 0.14)
+      for (let x = 0; x < w; x += 3) ctx.fillRect(x, h / 2 - 0.5, 2, 1)
+      return
+    }
+    const dur = data?.duration ?? w2?.duration ?? 0
+    const regions: { from: number; to: number; tone: 'soft' }[] = []
+    if (data && bars && bars.length > 8 && dur) {
+      if (introBars && introBars > 0 && bars[introBars]) regions.push({ from: 0, to: bars[introBars], tone: 'soft' })
+      if (outroBars && outroBars > 0 && bars[bars.length - outroBars]) regions.push({ from: bars[bars.length - outroBars], to: dur, tone: 'soft' })
+    }
+    if (!layer.current) layer.current = new WaveLayer()
+    draw(ctx, {
+      src, t0: 0, t1: dur, w, h, dpr, layer: layer.current, played: progress > 0 ? progress * dur : null, head: progress > 0 ? progress * dur : null,
+      mix: regions, grid, cues: marks,
+    })
+  }
+  const latest = useRef(paint)
+  useLayoutEffect(() => { latest.current = paint })
+  useEffect(paint)                                         // en cada cuadro del cabezal solo se repinta lo de arriba
   useEffect(() => {
     const cv = ref.current
     if (!cv) return
-    const draw = () => {
-      const dpr = window.devicePixelRatio || 1
-      const w = cv.clientWidth, h = cv.clientHeight
-      if (!w || !h) return
-      // reasignar el tamaño borra y reserva el canvas de nuevo: solo cuando cambió de verdad
-      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr) }
-      const ctx = cv.getContext('2d')!
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, w, h)
-      if (!data) {
-        ctx.fillStyle = '#2b2724'
-        for (let x = 0; x < w; x += 3) ctx.fillRect(x, h / 2 - 0.5, 2, 1)
-        return
-      }
-      const n = data.h.length
-      const db = data.downbeats
-      // intro / outro sombreados
-      if (db && db.length > 8 && data.duration) {
-        const tx = (t: number) => (t / data.duration) * w
-        if (introBars && introBars > 0 && db[introBars]) {
-          ctx.fillStyle = 'rgba(125, 211, 252, 0.07)'
-          ctx.fillRect(0, 0, tx(db[introBars]), h)
-        }
-        if (outroBars && outroBars > 0 && db[db.length - outroBars]) {
-          ctx.fillStyle = 'rgba(165, 180, 252, 0.07)'
-          const x0 = tx(db[db.length - outroBars])
-          ctx.fillRect(x0, 0, w - x0, h)
-        }
-        ctx.fillStyle = 'rgba(236, 230, 220, 0.09)'
-        for (let i = 0; i < db.length; i += 16) ctx.fillRect(Math.round(tx(db[i])), 0, 1, h)
-      }
-      const colW = w / n
-      const mid = mirrored ? h / 2 : h
-      const px = progress * w
-      for (let i = 0; i < n; i++) {
-        const amp = (data.h[i] / 255) * (mirrored ? h / 2 - 1 : h - 1)
-        const lo = data.low[i] / 255, mi = (data.mid[i] / 255) * 1.35, hi = (data.high[i] / 255) * 1.9
-        const s = lo + mi + hi + 1e-6
-        const r = (255 * lo + 233 * mi + 125 * hi) / s
-        const g = (90 * lo + 223 * mi + 211 * hi) / s
-        const b = (31 * lo + 198 * mi + 252 * hi) / s
-        const x = i * colW
-        const played = x < px
-        ctx.fillStyle = `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${played ? 1 : progress > 0 ? 0.5 : 0.85})`
-        const cw = Math.max(1, colW - (colW > 2 ? 0.6 : 0))
-        if (mirrored) ctx.fillRect(x, mid - amp, cw, amp * 2 || 1)
-        else ctx.fillRect(x, h - amp, cw, amp || 1)
-      }
-      if (cues?.length && data.duration) {
-        const labels = h >= 56 && w >= 280                      // en la barra del reproductor (chica) van solo las líneas
-        ctx.font = '700 10px ui-monospace, Menlo, monospace'
-        for (const q of cues) {
-          const c = cueColor(q)
-          const x = (q.start_ms / 1000 / data.duration) * w
-          if (x < 0 || x > w) continue
-          if (q.end_ms != null) {
-            ctx.fillStyle = rgba(c, 0.22)
-            ctx.fillRect(x, 0, Math.max(2, (q.end_ms / 1000 / data.duration) * w - x), h)
-          }
-          ctx.fillStyle = rgba(c, 0.95)
-          ctx.fillRect(Math.round(x), 0, 2, h)
-          if (labels) {
-            const text = cueLabel(q)
-            const tw = ctx.measureText(text).width + 6
-            ctx.fillRect(Math.min(Math.round(x), w - tw), 0, tw, 12)
-            ctx.fillStyle = '#0e0d0c'
-            ctx.fillText(text, Math.min(Math.round(x), w - tw) + 3, 9.5)
-          } else {
-            ctx.beginPath(); ctx.moveTo(x - 3, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x + 1, 5); ctx.closePath(); ctx.fill()
-          }
-        }
-      }
-      if (progress > 0) {
-        // sin redondear: en pantallas retina el cabezal avanza de a medio píxel, no de a uno
-        ctx.fillStyle = '#fff'
-        ctx.fillRect(Math.min(px, w - 1.5), 0, 1.5, h)
-      }
-    }
-    draw()
-    const ro = new ResizeObserver(draw)
+    const ro = new ResizeObserver(() => latest.current())
     ro.observe(cv)
     return () => ro.disconnect()
-  }, [data, progress, introBars, outroBars, mirrored, cues])
+  }, [])
 
   return (
     <canvas
@@ -170,12 +128,11 @@ export function Waveform({ data, progress = 0, onSeek, introBars, outroBars, mir
  * y la posición se mide contra la duración de la propia waveform (la exacta), no contra la que estima el reproductor.
  * Un click salta ahí mismo: si el tema no es el que suena, lo arranca desde ese punto.
  */
-export function LiveWaveform({ track, data, introBars, outroBars, mirrored }: {
+export function LiveWaveform({ track, data, introBars, outroBars }: {
   track: Track | null
   data: WF | null
   introBars?: number | null
   outroBars?: number | null
-  mirrored?: boolean
 }) {
   const current = usePlayer((s) => s.track)
   const playing = usePlayer((s) => s.playing)
@@ -198,7 +155,7 @@ export function LiveWaveform({ track, data, introBars, outroBars, mirrored }: {
 
   const progress = isCur && total ? Math.min(1, Math.max(0, t / total)) : 0
   return (
-    <Waveform data={data} progress={progress} introBars={introBars} outroBars={outroBars} mirrored={mirrored} cues={cues}
+    <Waveform id={track?.id} data={data} progress={progress} introBars={introBars} outroBars={outroBars} cues={cues}
       onSeek={(f) => {
         if (!track || !total) return
         const player = usePlayer.getState()

@@ -1,6 +1,6 @@
 import type { Crate, DiscoverState, FolderNode, EditorCrate, Filters, Grid, Job, KeyStatus, Recommendation, StyleProfile, Tag, Track, TrackDetail, UniverseList, Waveform } from './types'
 import type { PassInfo } from './lib/setAnalysis'
-import type { SessionStats, Suggestion } from './types'
+import type { AnalysisProgress, QualityReport, QualitySummary, SessionStats, SetPlan, Suggestion } from './types'
 
 /** Pedido que llegó desde afuera: un link batea:// o un aviso del MCP */
 export interface OpenTarget { kind: 'tema' | 'caja' | 'carpeta' | 'artista' | 'refresh'; value?: string; play?: boolean }
@@ -19,6 +19,21 @@ class ApiError extends Error {
     this.status = status
   }
 }
+
+export interface AudioExportStart {
+  folder: string
+  name: string
+  format: 'wav' | 'aiff' | 'flac' | 'mp3'
+  bits: 16 | 24
+  rate: 44100 | 48000
+  frames: number
+  title: string
+  artist?: string
+  tracklist?: string
+}
+export interface AudioExportResult { path: string; tracklist: string | null }
+
+const AUDIO_EXPORT = '/api/export/audio'
 
 export type ExportTargetId = 'rekordbox' | 'traktor' | 'serato' | 'm3u'
 export interface ExportTarget {
@@ -220,7 +235,6 @@ export const api = {
   setAutodiscover: (enabled: boolean) => post<{ autodiscover: boolean }>('/api/autodiscover', { enabled }),
   cancelJob: (id: string) => post(`/api/jobs/${id}/cancel`),
   sync: () => post<Job>('/api/sync/rekordbox'),
-  analyzeFolder: (path: string, reanalyze = false) => post<Job>('/api/analyze/folder', { path, reanalyze }),
 
   crates: () => get<{ virtual: Crate[]; crates: Crate[] }>('/api/crates'),
   // [id, title, artist, key, bpm, has_art]
@@ -245,6 +259,15 @@ export const api = {
   testAgents: () => post<{ ok: boolean; message: string }>('/api/agents-test'),
   patchTrack: (id: number, b: Record<string, unknown>) => patch<TrackDetail>(`/api/tracks/${id}`, b),
   waveform: (id: number, cols?: number) => get<Waveform>(`/api/tracks/${id}/waveform${cols ? `?cols=${cols}` : ''}`),
+  /** Waveform de alta resolución en binario (ver lib/wave2.ts). 404 (isNotFound) si el tema es anterior al wave2: usar `waveform`. */
+  wave2: async (id: number, level?: number): Promise<ArrayBuffer> => {
+    const res = await fetch(`/api/tracks/${id}/wave2${level === undefined ? '' : `?level=${level}`}`)
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw new ApiError(data?.detail ?? res.statusText, res.status)
+    }
+    return res.arrayBuffer()
+  },
   grid: (id: number) => get<Grid>(`/api/tracks/${id}/grid`),
   batch: (track_ids: number[], b: Record<string, unknown>) => post('/api/tracks/batch', { track_ids, ...b }),
   recommendations: (id: number, crate?: string | number | null) =>
@@ -267,6 +290,8 @@ export const api = {
   setTransitions: (ids: number[]) => post<{ transitions: PassInfo[] }>('/api/set/transitions', { ids }),
   mixSettings: (a: number, b: number) => get<{ saved: Record<string, unknown> | null }>(`/api/mixes/${a}/${b}`),
   saveMixSettings: (a: number, b: number, settings: Record<string, unknown>) => put(`/api/mixes/${a}/${b}`, { settings }),
+  deleteMixSettings: (a: number, b: number) => del<{ ok: boolean; deleted: boolean }>(`/api/mixes/${a}/${b}`),
+  setPlan: (crateId: number) => get<SetPlan>(`/api/set/${crateId}/plan`),
   reorderCrate: (id: number, trackIds: number[]) => put(`/api/crates/${id}/order`, { track_ids: trackIds }),
   feedback: (seed: number, other: number, good: boolean) => post('/api/feedback', { seed, other, good }),
 
@@ -286,14 +311,37 @@ export const api = {
   discover: (paths?: string[]) => post<Job>('/api/discover', paths ? { paths } : {}),
   discoverState: () => get<DiscoverState>('/api/discover'),
   ignoreFolder: (folder: string) => post<{ quitados: number; ocultos: number }>('/api/discover/ignore', { folder }),
-  analyzeTracks: (track_ids: number[]) => post<Job>('/api/analyze/tracks', { track_ids }),
-  analyzeQueue: () => get<{ now: number | null; ids: number[] }>('/api/analyze/queue'),
-  analyzeOutdated: () => get<{ count: number; online: number; version: number }>('/api/analyze/outdated'),
-  reanalyzeOutdated: () => post<Job>('/api/analyze/outdated', {}),
-  analyzeFound: (folder: string) => post<Job>('/api/discover/analyze', { folder }),
+  analyzeTracks: (track_ids: number[], quality_track_ids: number[]) => post<Job>('/api/analyze/tracks', { track_ids, quality_track_ids }),
+  analyzeQueue: (jobId: string, after: number) => get<AnalysisProgress>(`/api/analyze/queue?job_id=${jobId}&after=${after}`),
+  trackQuality: (id: number) => get<{ online: boolean; quality: QualityReport | null }>(`/api/tracks/${id}/quality`),
+  qualityPending: (track_ids: number[]) => post<{ count: number }>('/api/quality/pending', { track_ids }),
+  qualityListen: (track_ids: number[], again = false, confirmed = false) =>
+    post<Job | { count: number }>('/api/quality/listen', { track_ids, again, confirmed }),
+  qualityScan: () => post<Job>('/api/quality/scan', {}),
+  qualitySummary: () => get<QualitySummary>('/api/quality/summary'),
+  /** Re-análisis de a poco (onda de alta resolución y grilla): cuántos temas esperan y si corre uno. */
+  gradual: () => get<{ pending: number; online: number; version: number; running: Job | null; paused: boolean }>('/api/analyze/gradual'),
+  gradualStart: () => post<Job>('/api/analyze/gradual/start'),
+  gradualPause: () => post('/api/analyze/gradual/pause'),
+  gradualResume: () => post('/api/analyze/gradual/resume'),
+  gradualStop: () => post('/api/analyze/gradual/stop'),
+  analyzeOutdated: () => get<{ count: number; online: number; track_ids: number[]; version: number }>('/api/analyze/outdated'),
   folders: () => get<FolderNode[]>('/api/folders'),
+  refreshFolder: (folder: string) => post<Job>('/api/folders/refresh', { folder }),
   revealFolder: (folder: string) => post<{ ok: boolean }>('/api/discover/reveal', { folder }),
   unignoreFolder: (folder: string) => post<Job>('/api/discover/unignore', { folder }),
+
+  startAudioExport: (body: AudioExportStart) => post<{ job: string }>(AUDIO_EXPORT, body),
+  writeAudioExport: async (job: string, offset: number, pcm: Float32Array<ArrayBuffer>) => {
+    const res = await fetch(`${AUDIO_EXPORT}/${job}/chunk?offset=${offset}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer,
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new ApiError(data?.detail ?? 'No pude escribir el audio.', res.status)
+  },
+  finishAudioExport: (job: string) => post<AudioExportResult>(`${AUDIO_EXPORT}/${job}/finish`),
+  cancelAudioExport: (job: string) => del(`${AUDIO_EXPORT}/${job}`),
+  revealAudioExport: (job: string) => post(`${AUDIO_EXPORT}/${job}/reveal`),
 
   exportRb: (crate_ids: (number | string)[], tags_in_comment: boolean) =>
     post<{ path: string; tracks: number; playlists: number }>('/api/export/rekordbox', { crate_ids, tags_in_comment }),

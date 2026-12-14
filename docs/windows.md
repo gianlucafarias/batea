@@ -1,0 +1,80 @@
+# Batea en Windows
+
+Estado del port a Windows. Este documento se actualiza en cada etapa.
+
+## Qué se hizo
+
+### Etapa 1a (ya en la rama)
+- `backend/batea/plataforma.py`: todo lo que depende del sistema operativo salió de los módulos y se juntó ahí
+  (carpetas por defecto, abrir y mostrar en el Finder, procesos, archivos abiertos, prioridad, rutas de Claude y Cursor, detección de la app de rekordbox).
+  En macOS el comportamiento es el mismo de antes.
+
+### Etapa 1b (esta)
+- Implementaciones de Windows en `plataforma.py`, elegidas con `ES_WINDOWS`. psutil se importa solo en Windows y solo al usarlo.
+  - Carpetas: datos en `%APPDATA%\Batea`, logs en `%LOCALAPPDATA%\Batea\Logs`, rekordbox en `%APPDATA%\Pioneer\rekordbox`,
+    configuración de Claude en `%APPDATA%\Claude\claude_desktop_config.json`. Las variables `BATEA_*` siguen ganando.
+  - `revelar` usa `explorer /select,<ruta>` (carpetas: `explorer <carpeta>`), `abrir` usa `os.startfile`, `abrir_app` lanza el .exe que se le pase.
+  - `procesos(..., programa="rekordbox" | "serato" | "traktor")`: en macOS ignora `programa` y llama a pgrep con los mismos argumentos de antes;
+    en Windows busca por nombre de proceso con psutil y devuelve la misma forma (código 0 o 1 y un pid por línea).
+  - `rutas_abiertas(pids)`: lista de rutas. macOS lee la salida de lsof como antes; Windows usa `Process.open_files()`.
+  - `pid_vivo` usa `psutil.pid_exists` (en Windows `os.kill(pid, 0)` termina el proceso), `bajar_prioridad` usa `BELOW_NORMAL_PRIORITY_CLASS`.
+  - `reemplazar(tmp, destino)`: en macOS es `Path.replace`; en Windows reintenta unas veces si otro programa tiene el archivo abierto.
+- Arranque: en Windows no se usa AppKit, no se lanza la barra de menús, no se borra el caché de WebKit y el actualizador queda apagado
+  (`/api/update` informa que no se puede instalar y que hay que bajar la versión del sitio web; `must_update` nunca bloquea).
+  `selftest` no pide `objc`, `AppKit`, `Foundation` ni `batea.menubar` fuera de macOS.
+- Todos los `open()`, `read_text()` y `write_text()` de texto llevan `encoding="utf-8"`.
+- `agents.test()` lee la respuesta del servidor MCP con un hilo en Windows (selectors no funciona con pipes).
+- `discover.py` también saltea `Windows`, `Program Files`, `Program Files (x86)`, `ProgramData`, `AppData`, `$Recycle.Bin` y `System Volume Information` (solo en Windows).
+- `rbsync.copiar`: si rekordbox tiene `master.db` abierta, copia con `CreateFileW` compartiendo lectura, escritura y borrado; si tampoco así se puede,
+  avisa: «rekordbox tiene la base abierta: hay que cerrarlo y sincronizar de nuevo».
+- `backend/requirements-windows.in` y `.github/workflows/tests-windows.yml` (rama `windows-ci` o ejecución manual).
+
+## Qué falta
+
+- Rutas: todo lo que arma o parte rutas con `/` y las que empiezan con `/Volumes` (descubrir discos, carpetas, comprobar si un disco está conectado,
+  nombres de volumen en la exportación a Traktor, `sources/traktor.py` y `sources/serato.py`) hay que pasarlo a letras de unidad.
+- Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
+- AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
+- `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
+- Instalador, firma del código y actualizador propios (hoy el actualizador está apagado en Windows).
+- Ícono en la bandeja del sistema (equivale a la barra de menús).
+- Textos de la interfaz que nombran Finder, Mac, Aplicaciones, `.dmg`, etc.
+- Exportación a rekordbox y Traktor: el formato de `file://localhost/...` y las rutas con unidad.
+- Probar todo en un Windows real. Lo marcado `A VERIFICAR` en `plataforma.py` es una suposición no comprobada.
+
+## Suposiciones sin comprobar (`A VERIFICAR`)
+
+- Nombres de proceso: `rekordbox.exe`, `Serato DJ Pro.exe`, `Serato DJ Lite.exe` y `Traktor*.exe`.
+- Carpeta de la librería nueva de Serato (4 y 5): se supone `%APPDATA%\Serato\Library\master.sqlite`. La librería vieja se busca en `%USERPROFILE%\Music\_Serato_`.
+- Cursor en `%LOCALAPPDATA%\Programs\cursor` y la app de Claude en `%LOCALAPPDATA%\AnthropicClaude`.
+- Claude Code en `%USERPROFILE%\.local\bin\claude.exe`, `%APPDATA%\npm\claude.cmd` o en el PATH.
+- Prefijos que se ignoran en archivos abiertos de rekordbox y Traktor: `C:\Windows\`, `C:\Program Files\`, `C:\Program Files (x86)\`, `C:\ProgramData\`.
+- Que rekordbox permita leer `master.db` abierta con `FILE_SHARE_*`. Si la abre en modo exclusivo, el aviso de arriba es lo único que se puede hacer.
+
+## pyrekordbox en Windows
+
+Leído del código de pyrekordbox 0.5.0 instalado en el entorno de Mac.
+
+- **Clave de la base**: no se lee de `app.asar` ni de `options.json`. `MasterDatabase` trae la clave de SQLCipher ofuscada en el propio paquete
+  (`masterdb/database.py`, constante `BLOB`, que se descifra con `utils.deobfuscate`). Solo hay que pasar `key=` a mano si esa clave dejara de servir.
+- **Dónde busca rekordbox**: `pyrekordbox/config.py` hace el escaneo al usar `MasterDatabase`, con estas rutas en Windows:
+  - programa: `%ProgramFiles%\rekordbox\rekordbox 7.x.x` (rekordbox 7) o `%ProgramFiles%\Pioneer\rekordbox 6.x.x` (rekordbox 6);
+  - datos: `%APPDATA%\Pioneer`, y de ahí `rekordboxAgent\storage\options.json` (clave `db-path`) para ubicar `master.db`.
+  - Si algo de eso no existe solo queda registrado en el log y la configuración queda vacía.
+  - Batea siempre le pasa `path=` (la copia propia de `master.db`), así que la ruta de `db-path` solo importa para el aviso de «rekordbox está abierto».
+- **Proceso de rekordbox**: `utils.get_rekordbox_pid()` usa psutil (por eso psutil es dependencia de pyrekordbox) y compara el nombre sin la extensión `.exe`.
+- **Paquete de SQLCipher**: pyrekordbox pide `sqlcipher3-wheels`, que se importa como `sqlcipher3`. En PyPI hay rueda `cp312-win_amd64` de la versión 0.5.7
+  (comprobado con `uv pip compile --python-platform windows --python-version 3.12`: resuelve esa rueda). pyrekordbox además trae un comando
+  `python -m pyrekordbox install-sqlcipher` para compilarlo a mano en Windows; no hace falta si la rueda sirve.
+- **Riesgos**:
+  - rekordbox puede tener `master.db` abierta en modo exclusivo en Windows (ver `rbsync.copiar`). Sin probarlo con rekordbox real no se sabe.
+  - Que la rueda `sqlcipher3-wheels` abra una base de rekordbox 7 en Windows: a verificar con una base real.
+  - Que `masterPlaylists6.xml` y las carpetas `share` estén junto a `master.db` como en macOS.
+  - Las rutas de los temas dentro de la base vienen con la forma que use rekordbox en Windows (letra de unidad, barras): ver «Qué falta».
+
+## Dependencias en Windows
+
+- `backend/requirements-windows.in` es lo mismo que `pyproject.toml` sin Essentia y con psutil. No se tocaron `pyproject.toml` ni `uv.lock`.
+- pywebview trae `pythonnet` solo en Windows (metadatos de pywebview 6.2.1: `pythonnet; sys_platform == "win32"`); necesita WebView2 instalado en el sistema.
+- Essentia no tiene versión para Windows: la tonalidad usa librosa, como en el instalador de Intel.
+- Las dependencias se resuelven para Windows con Python 3.12 (`uv pip compile --python-platform windows`). No se probó instalarlas ni ejecutar nada en Windows.

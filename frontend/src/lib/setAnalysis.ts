@@ -28,10 +28,15 @@ export interface Issue {
   severity: Severity
   /** índices de los temas involucrados (para marcarlos en el gráfico) */
   at: number[]
+  /** el problema en palabras, sin números */
   title: string
+  /** el dato que lo respalda (BPM, tonos, compases): va chico, y completo en el tooltip */
   detail: string
-  /** "A → B" cuando el aviso es de una pasada */
-  pair?: string
+  /** otros problemas de la misma pasada, ya en palabras */
+  others: { kind: Issue['kind']; serious: boolean; title: string; detail: string }[]
+  /** de qué tema a qué tema (una pasada) o desde cuál hasta cuál (un tramo); un solo nombre si el aviso es de un tema */
+  from?: string
+  to?: string
 }
 
 export interface SetReading {
@@ -155,34 +160,35 @@ export function readSet(tracks: Track[], info: PassInfo[], fmtKey: (k: string | 
   const { phases, peak } = phasesOf(energy)
   const issues: Issue[] = []
 
-  // una pasada puede tener varios problemas: van juntos en un solo aviso
+  // una pasada puede tener varios problemas: van juntos en un solo aviso, con el más grave al frente
   for (const p of passes) {
     const a = tracks[p.i], b = tracks[p.i + 1]
     const found: { kind: Issue['kind']; serious: boolean; title: string; detail: string }[] = []
-    if (p.info?.avoid) found.push({ kind: 'avoid', serious: true, title: 'la marcaste para evitar', detail: '' })
+    if (p.info?.avoid) found.push({ kind: 'avoid', serious: true, title: 'La marcaste para evitar', detail: '' })
     if (p.bpmPct != null && Math.abs(p.bpmPct) > BPM_JUMP) {
-      found.push({ kind: 'bpm', serious: Math.abs(p.bpmPct) > BPM_SERIOUS, title: `salto de tempo ${pct(p.bpmPct)}`, detail: `${Math.round(a.bpm!)} → ${Math.round(b.bpm!)} BPM` })
+      const serious = Math.abs(p.bpmPct) > BPM_SERIOUS
+      found.push({ kind: 'bpm', serious, title: serious ? 'El tempo salta mucho' : 'El tempo cambia bastante', detail: `${Math.round(a.bpm!)} → ${Math.round(b.bpm!)} BPM (${pct(p.bpmPct)})` })
     }
-    if (p.harmony === 'clash') found.push({ kind: 'key', serious: false, title: 'choque de tono', detail: `${fmtKey(a.key)} → ${fmtKey(b.key)}` })
+    if (p.harmony === 'clash') found.push({ kind: 'key', serious: false, title: 'Los tonos chocan', detail: `${fmtKey(a.key)} → ${fmtKey(b.key)}` })
     // bajar fuerte en el cierre es normal; en el medio del set suele cortar la pista
     if (p.energyDelta != null && p.energyDelta <= -DROP && p.i + 1 < n * 0.8) {
-      found.push({ kind: 'drop', serious: false, title: 'cae la energía', detail: `energía ${fmtEnergy(energy[p.i])} → ${fmtEnergy(energy[p.i + 1])}` })
+      found.push({ kind: 'drop', serious: false, title: 'La energía cae de golpe', detail: `energía ${fmtEnergy(energy[p.i])} → ${fmtEnergy(energy[p.i + 1])}` })
     }
     if (a.outro_bars != null && b.intro_bars != null && a.outro_bars < SHORT_ENDS && b.intro_bars < SHORT_ENDS) {
-      found.push({ kind: 'ends', serious: false, title: 'poco margen para mezclar', detail: `cierra en ${a.outro_bars} compases y el otro arranca lleno a los ${b.intro_bars}` })
+      found.push({ kind: 'ends', serious: false, title: 'Poco espacio para mezclar', detail: `el primero cierra en ${a.outro_bars} ${a.outro_bars === 1 ? 'compás' : 'compases'} y el otro arranca lleno a los ${b.intro_bars}` })
     }
     if (!found.length) continue
-    const title = found.map((f) => f.title).join(' y ').replace(/, y /, ' y ')
+    found.sort((x, y) => Number(y.serious) - Number(x.serious))
+    const [main, ...rest] = found
     issues.push({
-      id: `pass-${p.i}`, kind: found[0].kind, severity: found.some((f) => f.serious) ? 'serious' : 'warning', at: [p.i, p.i + 1],
-      title: `${p.i + 1} → ${p.i + 2}: ${title}`,
-      detail: found.map((f) => f.detail).filter(Boolean).join(' · '),
-      pair: `${name(a)} → ${name(b)}`,
+      id: `pass-${p.i}`, kind: main.kind, severity: main.serious ? 'serious' : 'warning', at: [p.i, p.i + 1],
+      title: main.title, detail: main.detail, others: rest.map(({ kind, serious, title, detail }) => ({ kind, serious, title, detail })),
+      from: name(a), to: name(b),
     })
   }
 
   if (peak != null && n >= 8 && peak < n * 0.25) {
-    issues.push({ id: 'peak', kind: 'peak', severity: 'warning', at: [peak], title: 'El peak llega muy temprano', detail: `Tema ${peak + 1} de ${n}: después queda poco para dónde subir` })
+    issues.push({ id: 'peak', kind: 'peak', severity: 'warning', at: [peak], title: 'El punto más alto llega muy pronto', detail: `tema ${peak + 1} de ${n}: después queda poco para subir`, others: [], from: name(tracks[peak]) })
   }
 
   // tramo plano: 6 o más temas seguidos que no se mueven más de medio punto
@@ -195,8 +201,9 @@ export function readSet(tracks: Track[], info: PassInfo[], fmtKey: (k: string | 
     if (j - i + 1 >= PLATEAU) {
       issues.push({
         id: `plateau-${i}`, kind: 'plateau', severity: 'warning', at: Array.from({ length: j - i + 1 }, (_, k) => i + k),
-        title: `${j - i + 1} temas seguidos en energía ${lo === hi ? fmtEnergy(lo) : `${fmtEnergy(lo)} a ${fmtEnergy(hi)}`}`,
-        detail: `Del tema ${i + 1} al ${j + 1}: puede sentirse plano`,
+        title: 'Muchos temas seguidos suenan parecido',
+        detail: `temas ${i + 1} a ${j + 1}, energía ${lo === hi ? fmtEnergy(lo) : `${fmtEnergy(lo)} a ${fmtEnergy(hi)}`}`,
+        others: [], from: name(tracks[i]), to: name(tracks[j]),
       })
     }
     i = j + 1
@@ -206,8 +213,8 @@ export function readSet(tracks: Track[], info: PassInfo[], fmtKey: (k: string | 
   if (missing.length) {
     issues.push({
       id: 'missing', kind: 'missing', severity: 'warning', at: missing,
-      title: `${missing.length} ${missing.length === 1 ? 'tema sin datos' : 'temas sin datos'}`,
-      detail: 'Les falta energía, BPM o tono, así que el gráfico tiene huecos',
+      title: missing.length === 1 ? 'Un tema sin datos' : `${missing.length} temas sin datos`,
+      detail: 'les falta energía, BPM o tono', others: [],
     })
   }
 

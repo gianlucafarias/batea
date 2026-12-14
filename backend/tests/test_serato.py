@@ -70,11 +70,12 @@ class SeratoSourceTests(unittest.TestCase):
         self.cache = self.temp / "cache"
         self.enterContext(patch.dict(os.environ, {"BATEA_SERATO_DIR": str(self.home)}))
         self.pgrep = Mock(return_value=SimpleNamespace(returncode=1))
-        self.enterContext(patch("batea.sources.serato.subprocess", SimpleNamespace(
+        self.enterContext(patch("batea.plataforma.subprocess", SimpleNamespace(
             run=self.pgrep, DEVNULL=subprocess.DEVNULL, SubprocessError=subprocess.SubprocessError,
         )))
         self.source = SeratoSource()
 
+    @unittest.skipUnless(sys.platform == "darwin", "solo macOS: comprueba el argv de pgrep")
     def test_discover_lists_both_formats_and_external_volume_without_reads(self):
         legacy_library(self.home, self.volume)
         self.enterContext(modern_library(self.home, self.volume))
@@ -98,6 +99,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual(self.pgrep.call_args.args[0][:2], ["pgrep", "-f"])
         self.assertIn("Pro|Lite", self.pgrep.call_args.args[0][2])
 
+    @unittest.skipUnless(sys.platform == "darwin", "solo macOS: simula errores de pgrep")
     def test_missing_libraries_and_pgrep_failure(self):
         for error in (FileNotFoundError("pgrep"), subprocess.TimeoutExpired("pgrep", 2)):
             self.pgrep.side_effect = error

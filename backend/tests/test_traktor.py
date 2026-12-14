@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -120,6 +121,7 @@ class TraktorSourceTests(unittest.TestCase):
         self.assertEqual(info.detail, f"guardado el {saved.day}/{saved.month}")
         self.assertFalse(info.app_running)
 
+    @unittest.skipUnless(sys.platform == "darwin", "solo macOS: comprueba el argv de pgrep")
     def test_discover_numeric_order_pro_suffix_and_truncated_xml(self):
         library = self.copy_library()
         higher = library / "Traktor Pro 4.10.0"
@@ -132,6 +134,7 @@ class TraktorSourceTests(unittest.TestCase):
         self.assertTrue(info.app_running)
         self.assertEqual(self.pgrep.call_args.args[0][:2], ["pgrep", "-f"])
 
+    @unittest.skipUnless(sys.platform == "darwin", "solo macOS: simula errores de pgrep")
     def test_discover_handles_missing_root_and_pgrep_errors(self):
         self.pgrep.side_effect = FileNotFoundError("pgrep")
         with patch.dict(os.environ, {"BATEA_TRAKTOR_DIR": str(self.temp / "missing")}):

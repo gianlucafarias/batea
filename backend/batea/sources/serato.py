@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from .. import plataforma
 from ..db import canon_path as _path_id
 from ..keys import to_camelot
 from . import serato_tlv as tlv
@@ -31,7 +32,7 @@ _MASTER = "master.sqlite"
 _ROOT = "root.sqlite"
 _LOCATION = "location.sqlite"
 _DATABASES = {_LEGACY, _MASTER, _ROOT, _LOCATION}
-_SUPPORT = Path("Library/Application Support/Serato/Library")
+_SUPPORT = plataforma.serato_soporte()
 _MUSIC = Path("Music/_Serato_")
 _LEGACY_FILES = ("Subcrates/*.crate", "SmartCrates/*.scrate", "History/Sessions/*.session",
                  "History/history.database", "neworder.pref")
@@ -53,8 +54,8 @@ class _Library:
 
 def _app_running() -> bool:
     try:
-        result = subprocess.run(
-            ["pgrep", "-f", r"[S]erato DJ (Pro|Lite)($|[.]app/Contents/MacOS/)"],
+        result = plataforma.procesos(
+            "-f", r"[S]erato DJ (Pro|Lite)($|[.]app/Contents/MacOS/)", ejecutable="pgrep", programa="serato",
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
         )
         return result.returncode == 0
