@@ -260,13 +260,15 @@ class EquivalenciaMacTest(unittest.TestCase):
                     self.assertEqual(nowplaying._track_for_path(c, buscada), antes(c, buscada), (guardada, buscada))
 
     def test_nowplaying_open_audio_files(self):
+        ignorar = ("/Applications/", "/System/", "/Library/", "/Users/dj/Library/Pioneer/rekordbox/")     # los de macOS, en cualquier sistema
+        self.enterContext(patch.object(nowplaying, "IGNORE_PREFIXES", ignorar))
         abiertas = ["/Users/dj/a.mp3", "/Users/dj/a.mp3", nfd("/Volumes/X/Canción.flac"), "/Applications/rekordbox.app/x.mp3",
-                    "/Users/dj/notas.txt", str(config.RB_DIR) + "/master.mp3", "/Volumes/X/ñ.wav"]
+                    "/Users/dj/notas.txt", "/Users/dj/Library/Pioneer/rekordbox/master.mp3", "/Volumes/X/ñ.wav"]
 
         def antes(rutas_):
             files = []
             for p in rutas_:
-                if p.lower().endswith(tuple(config.AUDIO_EXTS)) and not p.startswith(nowplaying.IGNORE_PREFIXES) and p not in files:
+                if p.lower().endswith(tuple(config.AUDIO_EXTS)) and not p.startswith(ignorar) and p not in files:
                     files.append(p)
             return files
 

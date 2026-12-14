@@ -47,8 +47,8 @@ class FolderRefreshTest(unittest.TestCase):
         with db.conn() as c:
             discover.init(c)
             tid = discover._insert_local(c, str(outside), 130)
-            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'track', ?)", (str(outside), tid))
-            c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (str(self.root / "Copia.mp3"),))
+            c.execute("INSERT INTO found_files(path, state, ref_id) VALUES (?, 'track', ?)", (rutas.guardar(str(outside)), tid))
+            c.execute("INSERT INTO tracks(path, source) VALUES (?, 'rekordbox')", (rutas.guardar(str(self.root / "Copia.mp3")),))
             db.set_meta(c, "discover_last", "búsqueda anterior")
 
         with patch.object(discover, "_duration", wraps=discover._duration) as duration:
