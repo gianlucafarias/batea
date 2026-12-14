@@ -19,6 +19,7 @@ release/
 *.db-shm
 *.sqlite
 *.xml
+!backend/tests/fixtures/mac/*.xml
 backups/
 
 # Variables locales y credenciales
