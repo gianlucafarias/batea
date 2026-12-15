@@ -549,7 +549,7 @@ Pasos 6 y 7 del plan. En macOS todo da lo mismo que antes (pruebas de equivalenc
 **Dónde se usa**
 - `export_rekordbox._location` -> `rutas.a_location`. `cues.import_rb_xml` -> `canon_path(discos.guardar(rutas.desde_location(...)))`: la letra vieja de un XML pasa a la de hoy.
 - `export_traktor.split_location` -> `rutas.a_nml`; `build` no llama a `boot_volume_name()` en Windows. `sources.traktor.location_to_path` en Windows devuelve `D:/...` sin tocar el disco (la lógica de `/Volumes` y de arranque queda para macOS);
-  la ruta sale por `discos.guardar` en `SrcTrack`, como las demás.
+  la ruta sale por `discos.guardar` en `SrcTrack`, como las demás. Un `VOLUME` que no es una letra (un NML hecho en una Mac) se lee en Windows como en macOS.
 - `sources.traktor._traktor_folders` usa `plataforma.carpeta_documentos()` (macOS: `~/Documents`; Windows: registro, `User Shell Folders\Personal`, y si falla `%USERPROFILE%\Documents`).
 - `nowplaying_traktor._open_audio_files`: en Windows compara con los prefijos del sistema en forma nativa (`\`) y devuelve las rutas con `discos.guardar`.
 - `anlz.resolve_dir` y `/api/tracks/{id}/artwork`: `rutas.bajo(config.RB_SHARE, ...)` y `rutas.es_pioneer`.

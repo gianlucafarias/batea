@@ -132,11 +132,11 @@ def a_nml(ruta: str) -> tuple[str | None, str, str]:
     """Una ruta guardada -> (VOLUME, DIR, FILE) en la notación de Traktor. VOLUME None = «el disco de arranque» (solo macOS, lo pone quien llama).
 
     macOS: `/Volumes/X/a/b.mp3` -> (`X`, `/:a/:`, `b.mp3`). Windows: `D:/a/b.mp3` -> (`D:`, `/:a/:`, `b.mp3`); una ruta de red `//srv/share/a.mp3`
-    se escribe igual con `//srv/share` de VOLUME (A VERIFICAR: no hay forma conocida en NML)."""
-    if _windows():
-        volume, resto = partir_raiz(ruta)
+    se escribe igual con `//srv/share` de VOLUME (A VERIFICAR: no hay forma conocida en NML). En Windows, una ruta sin unidad se trata como en macOS."""
+    root, resto = partir_raiz(ruta) if _windows() else ("", "")
+    if root and root != "/":
         parts = [p for p in resto.split("/") if p]
-        volume = "" if volume == "/" else volume
+        volume = root
     else:
         parts = [p for p in ruta.split("/") if p]
         volume = None
@@ -146,16 +146,19 @@ def a_nml(ruta: str) -> tuple[str | None, str, str]:
     return volume, "/:" + "".join(_nml_esc(p) + "/:" for p in parts[:-1]), _nml_esc(file)
 
 
+def es_unidad(volume: str) -> bool:
+    """¿El VOLUME de una LOCATION de Traktor es la letra de un disco de Windows (`D:`)? Siempre False en macOS."""
+    return _windows() and bool(re.fullmatch(r"[A-Za-z]:", volume))
+
+
 def desde_nml(volume: str, relativa: str) -> str:
     """La ruta de una LOCATION de Traktor ya decodificada (`volume` y `relativa` sin la notación `/:` ni `//`), sin tocar el disco.
 
-    macOS: `/Volumes/<volume>/<relativa>` (o `/<relativa>` sin volumen): el candidato de siempre.
-    Windows: `D:` -> `D:/<relativa>` (letra en mayúscula); otro nombre de volumen no tiene letra y queda `/<relativa>` (las rutas de red no se leen: en NML `//` es un `:`)."""
-    if not _windows():
-        return f"/Volumes/{volume}/{relativa}" if volume else f"/{relativa}"
-    if re.fullmatch(r"[A-Za-z]:", volume):
+    Windows con `D:` de volumen: `D:/<relativa>` (letra en mayúscula). Si no (macOS, o un NML con nombre de volumen): `/Volumes/<volume>/<relativa>`
+    (o `/<relativa>` sin volumen), el candidato de siempre. Las rutas de red no se leen: en NML `//` es un `:`."""
+    if es_unidad(volume):
         return f"{volume.upper()}/{relativa}"
-    return f"/{relativa}"
+    return f"/Volumes/{volume}/{relativa}" if volume else f"/{relativa}"
 
 
 def bajo(base: Path, ruta: str) -> Path:

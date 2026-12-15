@@ -263,8 +263,10 @@ class NmlWindowsTest(unittest.TestCase):
         with windows():
             self.assertEqual(location_to_path("D:", "/:Música/:", "x.mp3"), "D:/Música/x.mp3")
             self.assertEqual(location_to_path("d:", "/:", "x.mp3"), "D:/x.mp3")
-            self.assertEqual(location_to_path("", "/:Música/:", "x.mp3"), "/Música/x.mp3")
-            self.assertEqual(location_to_path("SSD DJ", "/:Música/:", "x.mp3"), "/Música/x.mp3")      # nombre de volumen de un NML de Mac
+            # un NML con nombre de volumen (de una Mac) se lee como en macOS
+            self.assertEqual(location_to_path("SSD DJ", "/:Música/:", "x.mp3"), unicodedata.normalize("NFC", "/Volumes/SSD DJ/Música/x.mp3"))
+            self.assertEqual(export_traktor.split_location("/Volumes/SSD DJ/a/b.mp3", boot="HD"), ("SSD DJ", "/:a/:", "b.mp3"))
+            self.assertEqual(export_traktor.split_location("/a.mp3", boot="HD"), ("HD", "/:", "a.mp3"))
 
     def test_exporta_y_lee_el_mismo_tema(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))

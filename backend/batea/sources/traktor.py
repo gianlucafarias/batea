@@ -43,12 +43,12 @@ _FACTORY_DIRS = {"traktorcontent", "traktor content", "traktor factory content"}
 
 
 def location_to_path(volume: str, dir: str, file: str) -> str:
-    """Decodifica una LOCATION de Traktor. macOS: prueba las formas NFC y NFD. Windows: `VOLUME="D:"` es la letra, `D:/...` (no toca el disco)."""
+    """Decodifica una LOCATION de Traktor. macOS: prueba las formas NFC y NFD. Windows con `VOLUME="D:"`: `D:/...` sin tocar el disco."""
     volume = _path_component(volume)
     directory = _location_dir(dir).strip("/")
     relative = "/".join(part for part in (directory, _path_component(file)) if part)
     found = rutas.desde_nml(volume, relative)
-    if plataforma.ES_WINDOWS:
+    if rutas.es_unidad(volume):
         return found
     if not volume:
         candidates = [found]
