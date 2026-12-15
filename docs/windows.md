@@ -44,11 +44,22 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
   En el disco del sistema solo se muestra la carpeta personal.
 - La búsqueda de música saltea los archivos de OneDrive «solo en línea» (no los descarga) y detecta discos nuevos con la lista de `plataforma.discos()`.
 - Pruebas: `tests/test_discos.py` (discos simulados con carpetas temporales, equivalencia con macOS y pruebas con discos reales solo en Windows).
-  Vuelven las 4 de `test_folders_tree.MovedFilesTest`. Siguen saltadas 10 pruebas (bloques de rekordbox, Traktor y Serato).
+  Vuelven las 4 de `test_folders_tree.MovedFilesTest`. Siguen saltadas 10 pruebas (bloques de rekordbox, Traktor y Serato); con el bloque D quedan 9 (todas de Serato).
+
+### Etapa 2, bloque D (rekordbox y Traktor)
+- `rutas.a_location` / `rutas.desde_location`: el `Location` del XML de rekordbox. Windows: `file://localhost/D:/M%C3%BAsica/x.mp3` (los dos puntos de la letra sin codificar, el resto codificado);
+  al leer se quita la barra de `/D:` y la ruta entra por `discos.guardar` (una letra vieja pasa a la de hoy). macOS: la misma expresión de antes.
+- `rutas.a_nml` / `rutas.desde_nml`: Traktor NML. Windows: `VOLUME="D:"`, `DIR="/:Música/:Techno/:"`, `FILE="x.mp3"`, clave de playlist `D:/:Música/:Techno/:x.mp3`, `VOLUMEID` igual a `VOLUME`.
+  Al leer, un `VOLUME` con forma de letra es un disco (`D:/...`); en Windows no se usa el disco de arranque (`boot_volume_name`, `realpath == "/"`). macOS: la lógica de siempre.
+- La colección de Traktor se busca en la carpeta Documentos del usuario (`plataforma.carpeta_documentos()`: en Windows se lee del registro, así que sirve con Documentos movida a OneDrive u otro disco).
+- Traktor en vivo (`nowplaying_traktor`): en Windows las rutas abiertas (`D:\...` o `\\?\D:\...`) se comparan con los prefijos del sistema con barra invertida y se guardan por `discos.guardar`.
+- Archivos de análisis y carátulas de rekordbox (`/PIONEER/...`): `rutas.bajo` / `rutas.es_pioneer` los resuelven contra `config.RB_SHARE`, que sale de `plataforma.carpeta_rekordbox_defecto()`. En macOS da la misma ruta de antes.
+- Pruebas: `tests/test_rekordbox_traktor_windows.py` (tablas de Windows, equivalencia con macOS, ida y vuelta, letra vieja con discos simulados, y pruebas con archivos reales solo en Windows).
+  Vuelve `test_export.NmlTests.test_boot_volume_file_comes_back_identical` (en Windows comprueba que `VOLUME` sea la unidad de la carpeta temporal).
 
 ## Qué falta
 
-- Rutas: lo que falta de la etapa 2 es la exportación a rekordbox, Traktor y M3U, `sources/traktor.py`, `sources/serato.py`, `setplan._disk_of`, `links.py` y el frontend
+- Rutas: lo que falta de la etapa 2 es la exportación M3U, `sources/serato.py`, `setplan._disk_of`, `links.py` y el frontend
   (hay que reconocer `D:/...` y `Etiqueta (D:)`; el aviso «Tu disco X ahora es F:» sale del registro `discos_ultima_correccion` y todavía no tiene pantalla).
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
@@ -56,7 +67,6 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Instalador, firma del código y actualizador propios (hoy el actualizador está apagado en Windows).
 - Ícono en la bandeja del sistema (equivale a la barra de menús).
 - Textos de la interfaz que nombran Finder, Mac, Aplicaciones, `.dmg`, etc.
-- Exportación a rekordbox y Traktor: el formato de `file://localhost/...` y las rutas con unidad.
 - Probar todo en un Windows real. Lo marcado `A VERIFICAR` en `plataforma.py` es una suposición no comprobada.
 
 ## Suposiciones sin comprobar (`A VERIFICAR`)
@@ -66,6 +76,12 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Cursor en `%LOCALAPPDATA%\Programs\cursor` y la app de Claude en `%LOCALAPPDATA%\AnthropicClaude`.
 - Claude Code en `%USERPROFILE%\.local\bin\claude.exe`, `%APPDATA%\npm\claude.cmd` o en el PATH.
 - Prefijos que se ignoran en archivos abiertos de rekordbox y Traktor: `C:\Windows\`, `C:\Program Files\`, `C:\Program Files (x86)\`, `C:\ProgramData\`.
+- Que rekordbox cargue un tema cuyo `Location` sea `file://localhost/D:/...` (letra sin codificar). No hay especificación de Pioneer: hay que importar un XML en un rekordbox real.
+- Rutas de red en el XML de rekordbox (`file://localhost//servidor/recurso/...`): no se probó; en NML no se soportan (`//` es un `:`).
+- Traktor en Windows: que `VOLUME="D:"` con `VOLUMEID="D:"` sea lo que Traktor escribe y acepta al importar una playlist (el código de Mac ya repetía `VOLUME` en `VOLUMEID`).
+- Carpeta de la colección de Traktor: `Documents\Native Instruments\Traktor x.y.z\collection.nml`, con Documentos tomada del registro (`User Shell Folders`, valor `Personal`).
+- Prefijos del sistema que se ignoran en Traktor en vivo siguen siendo `C:\...` (`plataforma.prefijos_sistema`): con Windows en otra unidad no se filtrarían.
+- Que `/PIONEER/...` (rutas de análisis y carátulas) se guarde en Windows con esa misma forma y que `share` esté en `%APPDATA%\Pioneer\rekordbox`.
 - Que rekordbox permita leer `master.db` abierta con `FILE_SHARE_*`. Si la abre en modo exclusivo, el aviso de arriba es lo único que se puede hacer.
 
 ## pyrekordbox en Windows

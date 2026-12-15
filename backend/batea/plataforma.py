@@ -52,6 +52,21 @@ def carpeta_datos_defecto() -> Path:
     return Path.home() / "Library" / "Application Support" / "Batea"
 
 
+def _documentos_windows() -> Path:
+    """Carpeta Documentos del usuario: puede estar movida (OneDrive, otro disco), así que se lee de «User Shell Folders» (`Personal`)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            return Path(os.path.expandvars(winreg.QueryValueEx(k, "Personal")[0]))
+    except (ImportError, OSError):
+        return _userprofile() / "Documents"
+
+
+def carpeta_documentos() -> Path:
+    """Carpeta Documentos (ahí guarda Traktor su colección: `Native Instruments\\Traktor x.y.z`)."""
+    return _documentos_windows() if ES_WINDOWS else Path.home() / "Documents"
+
+
 def carpeta_logs() -> Path:
     """Carpeta donde Batea escribe Batea.log."""
     if ES_WINDOWS:

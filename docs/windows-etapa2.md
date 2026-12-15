@@ -534,3 +534,27 @@ Si el mismo SSD (mismo número de serie) vuelve con otra letra, Batea arregla su
   la ruta se guarda como `F:/x` si `D:` no tiene ese disco (no está o tiene otro), el disco que recordaba la `D:` está hoy en `F:`, `F:/x` existe y `D:/x` no.
 - Para que siga valiendo después de corregir, la letra vieja queda en `meta` (`discos_viejas`: letra → serie). El mapa vive en memoria (`discos._viejas`); sin letras viejas activas `alinear` devuelve la ruta sin hacer nada.
 - `rutas.py` sigue puro y las consultas `WHERE path=?` no cambian (el índice `idx_tracks_path` sigue sirviendo).
+
+---
+
+## Bloque D: rekordbox y Traktor
+
+Pasos 6 y 7 del plan. En macOS todo da lo mismo que antes (pruebas de equivalencia que copian la expresión anterior y los tests de caracterización del bloque A, sin tocar).
+
+**`rutas.py` (funciones puras, el sistema se consulta en cada llamada)**
+- `a_location(ruta)` / `desde_location(location)`: Windows `file://localhost/D:/M%C3%BAsica/x.mp3` (`quote(..., safe="/:")`; ruta de red: `file://localhost//servidor/recurso/...`, A VERIFICAR). Al leer se quita la barra delante de `X:`.
+- `a_nml(ruta)` -> `(VOLUME, DIR, FILE)`; `desde_nml(volume, relativa)`. Windows: `D:`, `/:Música/:Techno/:`, `x.mp3`. VOLUME `None` quiere decir «disco de arranque» (solo macOS).
+- `bajo(base, ruta)` y `es_pioneer(ruta)`: las rutas `/PIONEER/...` de rekordbox contra su carpeta de datos (en Windows también acepta `\`).
+
+**Dónde se usa**
+- `export_rekordbox._location` -> `rutas.a_location`. `cues.import_rb_xml` -> `canon_path(discos.guardar(rutas.desde_location(...)))`: la letra vieja de un XML pasa a la de hoy.
+- `export_traktor.split_location` -> `rutas.a_nml`; `build` no llama a `boot_volume_name()` en Windows. `sources.traktor.location_to_path` en Windows devuelve `D:/...` sin tocar el disco (la lógica de `/Volumes` y de arranque queda para macOS);
+  la ruta sale por `discos.guardar` en `SrcTrack`, como las demás.
+- `sources.traktor._traktor_folders` usa `plataforma.carpeta_documentos()` (macOS: `~/Documents`; Windows: registro, `User Shell Folders\Personal`, y si falla `%USERPROFILE%\Documents`).
+- `nowplaying_traktor._open_audio_files`: en Windows compara con los prefijos del sistema en forma nativa (`\`) y devuelve las rutas con `discos.guardar`.
+- `anlz.resolve_dir` y `/api/tracks/{id}/artwork`: `rutas.bajo(config.RB_SHARE, ...)` y `rutas.es_pioneer`.
+
+**Pruebas:** `tests/test_rekordbox_traktor_windows.py` y `NmlTests.test_boot_volume_file_comes_back_identical` (vuelve; quedan 9 saltadas, de Serato).
+
+**Sin comprobar (A VERIFICAR, solo un PC con rekordbox y Traktor):** que rekordbox acepte `Location` con la letra sin codificar y las rutas de red; que Traktor acepte `VOLUME="D:"`/`VOLUMEID="D:"`; rutas de red en NML (no soportadas);
+la carpeta Documentos real de Traktor; `/PIONEER/...` y `share` en Windows; prefijos del sistema fijos en `C:\` (`plataforma.prefijos_sistema`).

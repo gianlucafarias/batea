@@ -14,7 +14,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from . import config, keys
+from . import config, keys, plataforma, rutas
 from .export_common import Node, count_missing, leaf_ids, load_tracks, resolve, safe_name
 
 
@@ -40,21 +40,12 @@ def boot_volume_name() -> str:
     return "Macintosh HD"
 
 
-def _esc(s: str) -> str:
-    return s.replace(":", "//")
-
-
 def split_location(path: str, boot: str | None = None) -> tuple[str, str, str]:
-    """Ruta POSIX → (VOLUME, DIR, FILE) en la notación de Traktor."""
-    parts = [p for p in path.split("/") if p]
-    if len(parts) >= 2 and parts[0] == "Volumes":
-        volume, parts = parts[1], parts[2:]
-    else:
+    """Ruta guardada → (VOLUME, DIR, FILE) en la notación de Traktor (ver `rutas.a_nml`)."""
+    volume, d, file = rutas.a_nml(path)
+    if volume is None:
         volume = boot or boot_volume_name()
-    file = parts[-1] if parts else ""
-    dirs = parts[:-1]
-    d = "/:" + "".join(_esc(p) + "/:" for p in dirs)
-    return volume, d, _esc(file)
+    return volume, d, file
 
 
 def _key_table() -> dict[str, int]:
@@ -113,7 +104,7 @@ def build(nodes: list[Node], tracks: dict) -> ET.Element:
     keys_of: dict[int, str] = {}
     coll = ET.SubElement(root, "COLLECTION", ENTRIES="0")
     seen: set[str] = set()
-    boot = boot_volume_name()
+    boot = None if plataforma.ES_WINDOWS else boot_volume_name()
     for tid, t in tracks.items():
         v, d, f = split_location(t["path"], boot)
         k = v + d + f

@@ -20,11 +20,10 @@ import sqlite3
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from urllib.parse import unquote
 
 import numpy as np
 
-from . import anlz, timeline
+from . import anlz, discos, rutas, timeline
 
 HOT_SLOTS = 8                       # pads A..H
 KIND_TO_NUM = {0: -1, 1: 0, 2: 1, 3: 2, 5: 3, 6: 4, 7: 5, 8: 6, 9: 7}
@@ -90,7 +89,7 @@ def import_rb_xml(c: sqlite3.Connection, path: Path) -> dict:
         elif el.tag == "TRACK":
             if "Location" in el.attrib:                      # los TRACK de COLLECTION (los de las playlists solo traen Key)
                 seen += 1
-                tid = by_path.get(canon_path(unquote(el.attrib["Location"].replace("file://localhost", ""))))
+                tid = by_path.get(canon_path(discos.guardar(rutas.desde_location(el.attrib["Location"]))))
                 if tid is not None:
                     matched += 1
                     covered.append((tid,))

@@ -15,7 +15,7 @@ from collections.abc import Set
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from batea import plataforma
+from batea import plataforma, rutas
 from batea.keys import camelot_from_pitch
 
 from .base import (
@@ -43,18 +43,20 @@ _FACTORY_DIRS = {"traktorcontent", "traktor content", "traktor factory content"}
 
 
 def location_to_path(volume: str, dir: str, file: str) -> str:
-    """Decodifica una LOCATION de Traktor y prueba las formas NFC y NFD."""
+    """Decodifica una LOCATION de Traktor. macOS: prueba las formas NFC y NFD. Windows: `VOLUME="D:"` es la letra, `D:/...` (no toca el disco)."""
     volume = _path_component(volume)
     directory = _location_dir(dir).strip("/")
     relative = "/".join(part for part in (directory, _path_component(file)) if part)
-    root_path = f"/{relative}"
+    found = rutas.desde_nml(volume, relative)
+    if plataforma.ES_WINDOWS:
+        return found
     if not volume:
-        candidates = [root_path]
+        candidates = [found]
     else:
         mount = f"/Volumes/{volume}"
-        candidates = [f"{mount}/{relative}"]
+        candidates = [found]
         if any(os.path.realpath(form) == "/" for form in _unicode_forms(mount)):
-            candidates.insert(0, root_path)
+            candidates.insert(0, f"/{relative}")
     for candidate in candidates:
         for form in _unicode_forms(candidate):
             if os.path.exists(form):
@@ -93,7 +95,7 @@ def _version_order(directory: Path) -> tuple[tuple[int, ...], str]:
 
 def _traktor_folders() -> list[Path]:
     override = os.environ.get("BATEA_TRAKTOR_DIR")
-    root = Path(override).expanduser() if override else Path.home() / "Documents" / "Native Instruments"
+    root = Path(override).expanduser() if override else plataforma.carpeta_documentos() / "Native Instruments"
     try:
         return sorted(
             (path for path in root.iterdir() if path.name.startswith("Traktor ") and path.is_dir()),

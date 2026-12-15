@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from pathlib import Path
+from urllib.parse import quote, unquote
 
 from . import plataforma
 
@@ -101,3 +103,68 @@ def nativa(ruta):
         return ruta
     s = _guardar_windows(ruta)
     return s.replace("/", "\\")
+
+
+# ---------------------------------------------------------------- rekordbox XML y Traktor NML
+def a_location(ruta: str) -> str:
+    """`Location` del XML de rekordbox. macOS: `file://localhost/Volumes/X/a%20b.mp3`.
+    Windows: `file://localhost/D:/M%C3%BAsica/x.mp3` (la letra con los dos puntos SIN codificar) y, en una ruta de red,
+    `file://localhost//servidor/recurso/x.mp3` (A VERIFICAR con rekordbox real)."""
+    if not _windows():
+        return "file://localhost" + quote(ruta, safe="/")
+    s = _guardar_windows(ruta)
+    return "file://localhost" + ("" if s.startswith("/") else "/") + quote(s, safe="/:")
+
+
+def desde_location(location: str) -> str:
+    """La ruta que dice un `Location` del XML de rekordbox, sin guardar todavía (Windows: `/D:/x` -> `D:/x`)."""
+    s = unquote(location.replace("file://localhost", ""))
+    if _windows() and re.match(r"^/[A-Za-z]:", s):
+        s = s[1:]
+    return s
+
+
+def _nml_esc(s: str) -> str:
+    return s.replace(":", "//")
+
+
+def a_nml(ruta: str) -> tuple[str | None, str, str]:
+    """Una ruta guardada -> (VOLUME, DIR, FILE) en la notación de Traktor. VOLUME None = «el disco de arranque» (solo macOS, lo pone quien llama).
+
+    macOS: `/Volumes/X/a/b.mp3` -> (`X`, `/:a/:`, `b.mp3`). Windows: `D:/a/b.mp3` -> (`D:`, `/:a/:`, `b.mp3`); una ruta de red `//srv/share/a.mp3`
+    se escribe igual con `//srv/share` de VOLUME (A VERIFICAR: no hay forma conocida en NML)."""
+    if _windows():
+        volume, resto = partir_raiz(ruta)
+        parts = [p for p in resto.split("/") if p]
+        volume = "" if volume == "/" else volume
+    else:
+        parts = [p for p in ruta.split("/") if p]
+        volume = None
+        if len(parts) >= 2 and parts[0] == "Volumes":
+            volume, parts = parts[1], parts[2:]
+    file = parts[-1] if parts else ""
+    return volume, "/:" + "".join(_nml_esc(p) + "/:" for p in parts[:-1]), _nml_esc(file)
+
+
+def desde_nml(volume: str, relativa: str) -> str:
+    """La ruta de una LOCATION de Traktor ya decodificada (`volume` y `relativa` sin la notación `/:` ni `//`), sin tocar el disco.
+
+    macOS: `/Volumes/<volume>/<relativa>` (o `/<relativa>` sin volumen): el candidato de siempre.
+    Windows: `D:` -> `D:/<relativa>` (letra en mayúscula); otro nombre de volumen no tiene letra y queda `/<relativa>` (las rutas de red no se leen: en NML `//` es un `:`)."""
+    if not _windows():
+        return f"/Volumes/{volume}/{relativa}" if volume else f"/{relativa}"
+    if re.fullmatch(r"[A-Za-z]:", volume):
+        return f"{volume.upper()}/{relativa}"
+    return f"/{relativa}"
+
+
+def bajo(base: Path, ruta: str) -> Path:
+    """Una ruta relativa a una carpeta de datos de rekordbox (`/PIONEER/USBANLZ/...`) dentro de esa carpeta. Windows también acepta `\\`."""
+    if _windows():
+        ruta = ruta.replace("\\", "/")
+    return base / ruta.lstrip("/")
+
+
+def es_pioneer(ruta: str) -> bool:
+    """¿Es una ruta de la carpeta `/PIONEER` de rekordbox (análisis, carátulas)?"""
+    return (ruta.replace("\\", "/") if _windows() else ruta).startswith("/PIONEER")

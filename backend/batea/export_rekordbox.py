@@ -10,9 +10,8 @@ import sqlite3
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
-from . import config, cues as cuesmod, keys
+from . import config, cues as cuesmod, keys, rutas
 
 _CLASSICAL_MINOR = ["G#m", "D#m", "A#m", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F#m", "C#m"]
 _CLASSICAL_MAJOR = ["B", "F#", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E"]
@@ -28,7 +27,7 @@ def _classical(cam: str | None) -> str:
 
 
 def _location(path: str) -> str:
-    return "file://localhost" + quote(path, safe="/")
+    return rutas.a_location(path)
 
 
 def export(c: sqlite3.Connection, crate_ids: list[int], tags_in_comment: bool, out_path: Path | None = None,

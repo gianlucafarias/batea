@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config
+from . import config, rutas
 
 
 def _tags(buf: bytes) -> dict[str, tuple[int, int, int]]:
@@ -64,7 +64,7 @@ def _read(path: Path) -> bytes | None:
 def resolve_dir(anlz_path: str | None) -> Path | None:
     if not anlz_path:
         return None
-    p = config.RB_SHARE / anlz_path.lstrip("/")
+    p = rutas.bajo(config.RB_SHARE, anlz_path)
     return p.parent
 
 

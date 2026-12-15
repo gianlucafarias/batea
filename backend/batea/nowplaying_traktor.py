@@ -8,7 +8,7 @@ import threading
 import time
 import unicodedata
 
-from . import config, plataforma, traktor_broadcast
+from . import config, discos, plataforma, rutas, traktor_broadcast
 from .live_base import LiveReading, PlayRef
 from .sources.traktor import _FACTORY_DIRS
 
@@ -37,18 +37,19 @@ def running() -> bool:
 
 def _open_audio_files(pids: tuple[int, ...]) -> list[str] | None:
     try:
-        rutas = plataforma.rutas_abiertas(pids)
+        abiertas = plataforma.rutas_abiertas(pids)
     except (OSError, subprocess.TimeoutExpired):
         return None
     files = {}
-    for path in rutas:
-        lower_path = path.casefold()
+    sep = "\\" if plataforma.ES_WINDOWS else "/"
+    for path in abiertas:
+        lower_path = rutas.nativa(path).casefold()       # Windows: ruta nativa con `\`, como los prefijos del sistema
         if os.path.splitext(lower_path)[1] not in _AUDIO_EXTS:
             continue
-        if lower_path.startswith(_IGNORE_PREFIXES) or any(part in _FACTORY_DIRS for part in lower_path.split("/")[:-1]):
+        if lower_path.startswith(_IGNORE_PREFIXES) or any(part in _FACTORY_DIRS for part in lower_path.split(sep)[:-1]):
             continue
         if ".app/contents/" not in lower_path:
-            files[path] = None
+            files[discos.guardar(path)] = None
     return list(files)
 
 

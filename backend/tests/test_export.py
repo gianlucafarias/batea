@@ -7,7 +7,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from batea import config, db, export, export_m3u, export_rekordbox, export_traktor
+from batea import config, db, export, export_m3u, export_rekordbox, export_traktor, rutas
 from batea.sources.traktor import TraktorSource, _read_crates, location_to_path
 
 
@@ -151,21 +151,25 @@ class NmlTests(unittest.TestCase):
             from batea.sources.traktor import musical_key_to_camelot
             self.assertEqual(musical_key_to_camelot(v), cam)
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_boot_volume_file_comes_back_identical(self):
-        real = self.dir / "Música" / "Tema: uno.mp3"
+        windows = sys.platform == "win32"
+        real = self.dir / "Música" / ("Tema uno.mp3" if windows else "Tema: uno.mp3")        # en Windows los nombres no llevan `:`
         real.parent.mkdir()
         real.write_bytes(b"x")
-        t = add_track(self.c, str(real), "Uno", "A")
+        t = add_track(self.c, rutas.guardar(str(real)), "Uno", "A")
         cid = add_crate(self.c, "Caja", tracks=[t])
         res = export_traktor.export(self.c, [cid], out_dir=self.dir / "out")
         self.assertEqual(res["missing"], 0)
         dump = self.roundtrip(res)
         got = dump.tracks[0].path
-        self.assertEqual(unicodedata.normalize("NFC", os.path.realpath(got)), unicodedata.normalize("NFC", os.path.realpath(real)))
         xml = Path(res["files"][0]).read_text(encoding="utf-8")
-        self.assertIn(f'VOLUME="{export_traktor.boot_volume_name()}"', xml)
-        self.assertIn("Tema// uno.mp3", xml)
+        if windows:
+            self.assertEqual(os.path.normcase(os.path.realpath(got)), os.path.normcase(os.path.realpath(real)))
+            self.assertIn(f'VOLUME="{os.path.splitdrive(real)[0].upper()}"', xml)       # la unidad de la carpeta temporal, leída de la ruta
+        else:
+            self.assertEqual(unicodedata.normalize("NFC", os.path.realpath(got)), unicodedata.normalize("NFC", os.path.realpath(real)))
+            self.assertIn(f'VOLUME="{export_traktor.boot_volume_name()}"', xml)
+            self.assertIn("Tema// uno.mp3", xml)
 
     def test_never_touches_collection(self):
         t = add_track(self.c, "/Volumes/X/a.mp3", "A", "B")

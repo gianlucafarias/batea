@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, analysis, anlz, config, cues, db, discos, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, setinsights, setplan, universe, updater, timeline, updates, wave2
+from . import agents, analysis, anlz, config, cues, db, discos, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, rutas, setinsights, setplan, universe, updater, timeline, updates, wave2
 from .audio_export import router as audio_export_router
 from .sources import registry
 from .sources.base import KINDS, LABELS
@@ -1064,8 +1064,8 @@ def artwork(tid: int, size: str = "m"):
     a = _path_of(tid, "artwork")
     if not a:
         raise HTTPException(404)
-    if a.startswith("/PIONEER"):
-        base = config.RB_SHARE / a.lstrip("/")
+    if rutas.es_pioneer(a):
+        base = rutas.bajo(config.RB_SHARE, a)
         suffix = {"s": "_s", "m": "_m", "l": ""}.get(size, "_m")
         p = base.with_name(base.stem + suffix + base.suffix)
         if not p.exists():
