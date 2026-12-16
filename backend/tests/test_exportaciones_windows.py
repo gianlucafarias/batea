@@ -108,6 +108,7 @@ class DiscoDeTest(BaseTemporal):
         self.assertIsNone(self.disco("Q:/Users/dj/a.mp3"))            # el disco del sistema no cuenta como externo
         self.assertIsNone(self.disco("/Uno.mp3"))
         self.assertIsNone(self.disco(None))
+        self.assertEqual(self.disco("/Volumes/SSD DJ/a.wav"), "SSD DJ")      # una ruta de Mac guardada en Windows se lee como allá
 
     def test_una_etiqueta_recordada_sirve_con_el_disco_desconectado(self):
         self.capa.montar("R:", "AAAA0001", "Techno SSD")

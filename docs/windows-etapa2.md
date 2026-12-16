@@ -568,7 +568,7 @@ Pasos 9 y 10 del plan, más el aviso del cambio de letra del bloque C. En macOS 
 **Backend (paso 9)**
 - `export_m3u.render` escribe `rutas.nativa(path)`: en Windows `D:\Música\x.mp3` (UTF-8, `.m3u8`); en macOS la ruta tal cual.
 - `export_common.count_missing` ya sirve con `D:/` (`os.path.exists`); se agregó prueba.
-- `setplan._disk_of`: en Windows `Etiqueta (D:)` (`discos.nombre`); el disco del sistema y las rutas sin letra dan `None`. macOS: la expresión de siempre.
+- `setplan._disk_of`: en Windows `Etiqueta (D:)` (`discos.nombre`); el disco del sistema da `None`, y una ruta sin letra se lee como en macOS. macOS: la expresión de siempre.
 - `links.parse`: en Windows una ruta que empieza con `D:` ya es completa y no se le antepone `/`. `crate_url` no cambia (la barra doble de Mac, fijada por el bloque A).
 - `api_helpers.dir_prefix`: en Windows guarda la ruta (`rutas.guardar`) antes de armar el prefijo (`dir:D:\x\` pasa a `D:/x/`). `crate_track_ids` saca el nombre de la caja del prefijo (misma expresión en macOS).
 - `api.folder_refresh`: `Path.is_absolute()` ya sirve con `D:/` (y rechaza `D:` y `\x`); prueba solo en Windows, más la de rutas relativas y `..` en todos.
