@@ -95,6 +95,8 @@ export default function App() {
         for (const j of await api.jobs()) if (isActiveJob(j)) useApp.getState().trackJob(j)
       } catch { /* el motor puede estar reiniciando */ }
       void drainLinks()
+      // Windows: un disco cambió de letra y Batea arregló sus rutas (el motor lo devuelve una sola vez)
+      api.avisoDiscos().then((r) => { if (r.aviso) useApp.getState().toast(r.aviso.texto) }).catch(() => {})
     }, 4000)
     return () => window.clearInterval(iv)
   }, [])

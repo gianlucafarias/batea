@@ -210,6 +210,26 @@ def corregir() -> int:
         _lock.release()
 
 
+def aviso() -> dict | None:
+    """Windows: la última corrección de letra, una sola vez (después de devolverla queda marcada como vista). Sin corrección nueva: None.
+
+    `texto` es lo que muestra la pantalla. macOS: nunca hay registro, así que siempre es None."""
+    if not plataforma.ES_WINDOWS:
+        return None
+    from . import db
+
+    with db.conn() as c:
+        crudo = db.get_meta(c, "discos_ultima_correccion")
+        if not crudo or db.get_meta(c, "discos_aviso_visto") == crudo:
+            return None
+        db.set_meta(c, "discos_aviso_visto", crudo)
+    r = json.loads(crudo)
+    disco = f"Tu disco «{r['etiqueta']}»" if r.get("etiqueta") else "Tu disco"
+    filas = r.get("filas", 0)
+    r["texto"] = f"{disco} ahora está en {r['a']}. Batea actualizó {filas} {'tema' if filas == 1 else 'temas'}."
+    return r
+
+
 def actualizar() -> None:
     """Un ciclo: anota los discos conectados y corrige las letras que cambiaron. Corre en el hilo que vigila los discos."""
     if plataforma.ES_WINDOWS:

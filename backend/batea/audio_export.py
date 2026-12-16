@@ -116,9 +116,16 @@ def _size(body: StartExport) -> int:
     return raw_bytes + (raw_bytes // 100 if body.format == "flac" else 0) + EXTRA_BYTES
 
 
+def _invalid_name(name: str) -> bool:
+    """Windows no deja `\\ * ? " < > |`, ni caracteres de control, ni terminar en punto, y `/:` como en macOS."""
+    if plataforma.ES_WINDOWS:
+        return any(ch in name for ch in '/\\:*?"<>|') or any(ord(ch) < 32 for ch in name) or name.endswith(".")
+    return any(ch in name for ch in "/:\0")
+
+
 def _target(body: StartExport) -> Path:
     name = body.name.strip()
-    if not name or name in {".", ".."} or any(ch in name for ch in "/:\0") or len(name.encode("utf-8")) > 250:
+    if not name or name in {".", ".."} or _invalid_name(name) or len(name.encode("utf-8")) > 250:
         raise HTTPException(400, "Elegí un nombre de archivo válido.")
     try:
         folder = Path(body.folder.strip()).expanduser()

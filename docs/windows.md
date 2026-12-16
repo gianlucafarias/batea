@@ -57,10 +57,15 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Pruebas: `tests/test_rekordbox_traktor_windows.py` (tablas de Windows, equivalencia con macOS, ida y vuelta, letra vieja con discos simulados, y pruebas con archivos reales solo en Windows).
   Vuelve `test_export.NmlTests.test_boot_volume_file_comes_back_identical` (en Windows comprueba que `VOLUME` sea la unidad de la carpeta temporal).
 
+### Etapa 2, bloque F (exportaciones, links e interfaz)
+- M3U8 con rutas nativas (`D:\Música\x.mp3`), `setplan._disk_of` por etiqueta (`Etiqueta (D:)`), links `batea://carpeta/D:/...`, `dir_prefix`, nombre del audio exportado con las reglas de Windows.
+- `frontend/src/rutas.ts` reconoce `/Volumes/X`, `/Users/x`, `D:/...` y `C:/Users/x`; lo usan `FoundMusic`, `TrackPanel`, `Welcome`, `FolderTree` y `links.ts`. `/api/discover` manda `equipo` («Tu Mac» o «Tu PC»).
+- Aviso «Tu disco «X» ahora está en F:. Batea actualizó N temas.» (`GET /api/discos/aviso`, una sola vez, como aviso normal de la interfaz). En Mac nunca aparece.
+- Pruebas: `tests/test_exportaciones_windows.py` y `frontend/tests/rutas.test.mjs`. Siguen saltadas 9 pruebas (todas de Serato, bloque E).
+
 ## Qué falta
 
-- Rutas: lo que falta de la etapa 2 es la exportación M3U, `sources/serato.py`, `setplan._disk_of`, `links.py` y el frontend
-  (hay que reconocer `D:/...` y `Etiqueta (D:)`; el aviso «Tu disco X ahora es F:» sale del registro `discos_ultima_correccion` y todavía no tiene pantalla).
+- Rutas: lo que falta de la etapa 2 es `sources/serato.py` y `nowplaying_serato.py` (bloque E; 9 pruebas saltadas).
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
 - `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
@@ -82,6 +87,8 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Carpeta de la colección de Traktor: `Documents\Native Instruments\Traktor x.y.z\collection.nml`, con Documentos tomada del registro (`User Shell Folders`, valor `Personal`).
 - Prefijos del sistema que se ignoran en Traktor en vivo siguen siendo `C:\...` (`plataforma.prefijos_sistema`): con Windows en otra unidad no se filtrarían.
 - Que `/PIONEER/...` (rutas de análisis y carátulas) se guarde en Windows con esa misma forma y que `share` esté en `%APPDATA%\Pioneer\rekordbox`.
+- Que Serato acepte un M3U8 con rutas `D:\...` (se espera que sí).
+- En la lista de música encontrada y en la ficha del tema el disco se nombra por la letra (`D:`), no por la etiqueta.
 - Que rekordbox permita leer `master.db` abierta con `FILE_SHARE_*`. Si la abre en modo exclusivo, el aviso de arriba es lo único que se puede hacer.
 
 ## pyrekordbox en Windows

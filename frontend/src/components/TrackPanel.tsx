@@ -5,6 +5,7 @@ import { QualityCard } from './Quality'
 import { AnalysisNotice } from './Analysis'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type TrackSource } from '../api'
+import { nombreDisco } from '../rutas'
 import { sourceLabel } from '../sources'
 import { useApp, usePlayer } from '../store'
 import type { Recommendation, Relation, Track, TrackDetail } from '../types'
@@ -53,7 +54,7 @@ function SourceDifferences({ sources, track }: { sources: TrackSource[]; track: 
 /** Una sola línea gris debajo del título: artista · 144 BPM · 4A (en su color) · algo más. */
 /** Por qué no se puede escuchar y qué hacer. */
 function offlineHelp(path: string | null | undefined) {
-  const disk = path?.startsWith('/Volumes/') ? path.split('/')[2] : null
+  const disk = nombreDisco(path)
   return disk ? `${disk} no está conectado.` : 'No encuentro el archivo.'
 }
 

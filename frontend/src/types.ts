@@ -209,6 +209,7 @@ export interface DiscoverState {
   folders: FoundFolder[]
   ignored: string[]
   roots: string[]
+  equipo?: string   // cómo se llama la carpeta personal ("Tu Mac", "Tu PC")
   copies: number
   samples: number
   last: { fecha: string; nuevos: number; movidos: number; copias: number; samples: number; archivos: number } | null

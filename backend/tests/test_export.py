@@ -61,8 +61,8 @@ class M3uTests(unittest.TestCase):
         lines = p.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines, [
             "#EXTM3U",
-            "#EXTINF:-1,Luna", "/Volumes/Disco DJ/Sets/Luna.flac",
-            "#EXTINF:360,Ñandú - Sol", str(self.real),
+            "#EXTINF:-1,Luna", rutas.nativa("/Volumes/Disco DJ/Sets/Luna.flac"),   # Windows: con barra invertida
+            "#EXTINF:360,Ñandú - Sol", rutas.nativa(str(self.real)),
         ])
 
     def test_several_crates_go_in_a_folder(self):

@@ -1,24 +1,10 @@
 import { Meta, Pill } from './meta'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { esCasa, partes, topOf } from '../rutas'
 import { hasMusicWork, useApp } from '../store'
 import type { DiscoverState, FoundFolder } from '../types'
 import { IconAudio, IconCheck, IconCircleCheck, IconClock, IconDrive, IconFinder, IconFolder, IconLaptop, IconSearch, IconSync } from './icons'
-
-const HOME = /^\/Users\/[^/]+/
-
-/** "/Volumes/MUSICA/Techno/2024" → ["MUSICA", "Techno", "2024"]; "/Users/x/Downloads" → ["Tu Mac", "Downloads"] */
-function parts(folder: string): string[] {
-  if (folder.startsWith('/Volumes/')) return folder.slice(9).split('/')
-  if (HOME.test(folder)) return ['Tu Mac', ...folder.replace(HOME, '').split('/').filter(Boolean)]
-  return folder.split('/').filter(Boolean)
-}
-
-/** Carpeta principal: la primera carpeta dentro de tu usuario o del disco (Downloads, Music, Mis temas…). */
-function topOf(folder: string): string {
-  const m = folder.match(/^(\/Volumes\/[^/]+|\/Users\/[^/]+)(\/[^/]+)?/)
-  return m ? m[0] : folder
-}
 
 interface Group { top: string; count: number; analyzed: number; offline: number; pendingIds: number[]; folders: FoundFolder[] }
 
@@ -39,10 +25,10 @@ function Counts({ count }: { count: number }) {
 }
 
 /** De dónde es la carpeta: ícono (Mac o disco) + nombre, y el camino si hay. */
-function Source({ parts }: { parts: string[] }) {
+function Source({ parts, casa }: { parts: string[]; casa: boolean }) {
   const [root, ...trail] = parts
   if (!root) return null
-  const Ic = root === 'Tu Mac' ? IconLaptop : IconDrive
+  const Ic = casa ? IconLaptop : IconDrive
   return <Meta icon={<Ic size={14} />}>{[root, ...trail].join(' › ')}</Meta>
 }
 
@@ -58,7 +44,7 @@ function ago(iso: string): string {
 function Actions({ folder, offline, pendingIds, onIgnore }: { folder: string; offline: boolean; pendingIds: number[]; onIgnore: () => void }) {
   const analyzeTracks = useApp((s) => s.analyzeTracks)
   const busy = useApp(hasMusicWork)
-  const mac = folder.startsWith('/Users/')
+  const mac = esCasa(folder)
   return (
     <>
       <span className="fm-st">
@@ -81,9 +67,9 @@ function Actions({ folder, offline, pendingIds, onIgnore }: { folder: string; of
   )
 }
 
-function GroupRow({ g, onIgnore }: { g: Group; onIgnore: (folder: string) => void }) {
+function GroupRow({ g, equipo, onIgnore }: { g: Group; equipo?: string; onIgnore: (folder: string) => void }) {
   const [open, setOpen] = useState(false)
-  const p = parts(g.top)
+  const p = partes(g.top, equipo)
   const single = g.folders.length === 1 && g.folders[0].folder === g.top
   return (
     <>
@@ -91,7 +77,7 @@ function GroupRow({ g, onIgnore }: { g: Group; onIgnore: (folder: string) => voi
         {single ? <IconFolder size={15} /> : <span className={`fm-caret${open ? ' open' : ''}`}>›</span>}
         <div className="fm-name">
           <div className="ellipsis fm-t">{p[p.length - 1]}</div>
-          <Source parts={p.slice(0, -1)} />
+          <Source parts={p.slice(0, -1)} casa={esCasa(g.top)} />
         </div>
         <Counts count={g.count} />
         <Actions folder={g.top} offline={g.offline > 0} pendingIds={g.pendingIds} onIgnore={() => onIgnore(g.top)} />
@@ -131,7 +117,7 @@ export function FoundMusic() {
     if (p) void search([p])
   }
   const ignore = async (folder: string) => {
-    const name = parts(folder).slice(-1)[0]
+    const name = partes(folder).slice(-1)[0]
     if (!window.confirm(`¿Sacar “${name}” de Batea? Sus temas salen y no se vuelve a revisar la carpeta (los que ya etiquetaste quedan ocultos).`)) return
     try {
       const r = await api.ignoreFolder(folder)
@@ -181,7 +167,7 @@ export function FoundMusic() {
       {st && st.folders.length > 0 && (
         <div className="fm-list">
           <div className="fm-head"><span className="fm-name">Carpeta</span><span className="fm-n">Temas</span><span className="fm-st" /><span className="fm-qs" /></div>
-          {group(st.folders).map((g) => <GroupRow key={g.top} g={g} onIgnore={ignore} />)}
+          {group(st.folders).map((g) => <GroupRow key={g.top} g={g} equipo={st.equipo} onIgnore={ignore} />)}
         </div>
       )}
       {st && st.folders.length > 0 && (
@@ -198,13 +184,13 @@ export function FoundMusic() {
           {showIgnored && (
             <div className="fm-list" style={{ marginTop: 8 }}>
               {st.ignored.map((f) => {
-                const p = parts(f)
+                const p = partes(f, st.equipo)
                 return (
                   <div className="fm-row" key={f} title={f}>
                     <IconFolder size={15} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="ellipsis" style={{ fontWeight: 600 }}>{p[p.length - 1]}</div>
-                      <Source parts={p.slice(0, -1)} />
+                      <Source parts={p.slice(0, -1)} casa={esCasa(f)} />
                     </div>
                     <button className="btn sm" onClick={() => unignore(f)}>Volver a incluir</button>
                   </div>

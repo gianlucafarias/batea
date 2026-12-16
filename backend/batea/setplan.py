@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import analysis, anlz, automix, cues, timeline
+from . import analysis, anlz, automix, cues, discos, plataforma, rutas, timeline
 from .api_helpers import real_path
 
 MAX_ITEMS = 300
@@ -148,8 +148,12 @@ def _transition(c: sqlite3.Connection, i: int, a: dict, b: dict, inputs: dict[in
 
 
 def _disk_of(c: sqlite3.Connection, tid: int) -> str | None:
-    """Nombre del disco externo donde estaba el archivo (sin exponer la ruta), o None si era de la Mac."""
+    """Nombre del disco externo donde estaba el archivo (sin exponer la ruta), o None si era de la Mac.
+    Windows: `Etiqueta (D:)`; el disco del sistema no cuenta como externo."""
     r = c.execute("SELECT path FROM tracks WHERE id=?", (tid,)).fetchone()
+    if plataforma.ES_WINDOWS:
+        raiz, _ = rutas.partir_raiz((r[0] if r else None) or "")
+        return discos.nombre(raiz) if len(raiz) == 2 and raiz[1] == ":" and not discos.es_sistema(raiz) else None
     parts = (r[0] or "").split("/") if r else []
     return parts[2] if len(parts) > 3 and parts[1] == "Volumes" else None
 

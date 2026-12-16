@@ -558,3 +558,36 @@ Pasos 6 y 7 del plan. En macOS todo da lo mismo que antes (pruebas de equivalenc
 
 **Sin comprobar (A VERIFICAR, solo un PC con rekordbox y Traktor):** que rekordbox acepte `Location` con la letra sin codificar y las rutas de red; que Traktor acepte `VOLUME="D:"`/`VOLUMEID="D:"`; rutas de red en NML (no soportadas);
 la carpeta Documentos real de Traktor; `/PIONEER/...` y `share` en Windows; prefijos del sistema fijos en `C:\` (`plataforma.prefijos_sistema`).
+
+---
+
+## Bloque F: exportaciones, links e interfaz
+
+Pasos 9 y 10 del plan, más el aviso del cambio de letra del bloque C. En macOS todo da lo mismo que antes (pruebas que copian la expresión anterior; los golden del bloque A no se tocaron).
+
+**Backend (paso 9)**
+- `export_m3u.render` escribe `rutas.nativa(path)`: en Windows `D:\Música\x.mp3` (UTF-8, `.m3u8`); en macOS la ruta tal cual.
+- `export_common.count_missing` ya sirve con `D:/` (`os.path.exists`); se agregó prueba.
+- `setplan._disk_of`: en Windows `Etiqueta (D:)` (`discos.nombre`); el disco del sistema y las rutas sin letra dan `None`. macOS: la expresión de siempre.
+- `links.parse`: en Windows una ruta que empieza con `D:` ya es completa y no se le antepone `/`. `crate_url` no cambia (la barra doble de Mac, fijada por el bloque A).
+- `api_helpers.dir_prefix`: en Windows guarda la ruta (`rutas.guardar`) antes de armar el prefijo (`dir:D:\x\` pasa a `D:/x/`). `crate_track_ids` saca el nombre de la caja del prefijo (misma expresión en macOS).
+- `api.folder_refresh`: `Path.is_absolute()` ya sirve con `D:/` (y rechaza `D:` y `\x`); prueba solo en Windows, más la de rutas relativas y `..` en todos.
+- `audio_export._target`: en Windows también rechaza `\ * ? " < > |`, caracteres de control y nombres que terminan en punto. macOS: igual que antes.
+- `ai_tools._folder`, `ai_tools` (`dir:` -> nombre) y `recommend` (contexto de carpeta) usan `os.path.dirname/basename`, que con `D:/...` dan lo correcto en Windows: no se tocaron; hay prueba.
+
+**Interfaz (paso 10)**
+- `frontend/src/rutas.ts`: `partes`, `topOf`, `esCasa`, `esDisco`, `nombreDisco`, `nombreCarpeta`, `nombreElegida` (selector de carpetas: `D:\...` se parte con `/[\\/]/`; una ruta que no empieza con letra o `\\` solo con `/`) y `rutaDeLink`.
+  Las rutas de Mac dan lo mismo que el código anterior (`frontend/tests/rutas.test.mjs` copia las expresiones de antes y las compara).
+- Se usa en `FoundMusic.tsx`, `TrackPanel.tsx`, `Welcome.tsx`, `FolderTree.tsx` y `links.ts`.
+- «Tu Mac» / «Tu PC»: `/api/discover` manda `equipo` (`plataforma.nombre_equipo()`); el ícono de la computadora sale de `esCasa(ruta)`, no de comparar el texto.
+  El árbol (`folders.tree`) no cambió: el golden de Mac fija `root: true`, y el árbol no necesita saber cuál es la carpeta personal.
+- En Windows el disco aparece como `D:` en la lista de música encontrada y en «D: no está conectado» (la etiqueta del disco solo se ve en el árbol y en los sets).
+
+**Aviso del cambio de letra**
+- `discos.aviso()` lee `meta.discos_ultima_correccion` y, si no se había visto, la devuelve y guarda `discos_aviso_visto`. `GET /api/discos/aviso` -> `{"aviso": null | {etiqueta, de, a, filas, fecha, texto}}`.
+- La interfaz lo pregunta en el mismo ciclo de 4 s que ya revisa trabajos y links, y lo muestra como un aviso normal (`toast`): «Tu disco «Techno SSD» ahora está en F:. Batea actualizó 12 temas.» (sin etiqueta: «Tu disco ahora está en F:...»; con una sola fila: «1 tema»).
+- En macOS `aviso()` devuelve `None` sin mirar la base.
+
+**Pruebas:** `backend/tests/test_exportaciones_windows.py`, `frontend/tests/rutas.test.mjs`, y la expectativa de `test_export.M3uTests` ahora usa `rutas.nativa` (en Windows el M3U lleva `\`). En Windows CI, el M3U de archivos reales trae las rutas nativas y los archivos existen.
+Siguen saltadas 9 pruebas, todas de Serato (bloque E).
+

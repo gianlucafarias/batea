@@ -1,4 +1,5 @@
 import { api, type OpenTarget } from './api'
+import { rutaDeLink } from './rutas'
 import { useApp, usePlayer } from './store'
 
 /** Lleva Batea a lo que pide un link batea:// (tema, caja, carpeta o artista) o recarga si el MCP cambió algo. */
@@ -20,7 +21,7 @@ async function handle(t: OpenTarget) {
     return
   }
   await useApp.getState().loadMeta()   // por si la caja es nueva (la creó el MCP)
-  const crate = t.kind === 'carpeta' ? `dir:${t.value}` : t.kind === 'artista' ? `artist:${t.value}` : String(t.value)
+  const crate = t.kind === 'carpeta' ? `dir:${rutaDeLink(t.value ?? '')}` : t.kind === 'artista' ? `artist:${t.value}` : String(t.value)
   useApp.getState().go('crate', crate)
 }
 

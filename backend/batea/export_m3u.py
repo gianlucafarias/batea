@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from . import config
+from . import config, rutas
 from .export_common import Node, count_missing, display, leaf_ids, load_tracks, resolve, safe_name, unique
 
 
@@ -24,7 +24,7 @@ def render(ids: list[int], tracks: dict) -> str:
             continue
         secs = int(round(t["duration"])) if t["duration"] else -1
         lines.append(f"#EXTINF:{secs},{_line(display(t))}")
-        lines.append(t["path"])
+        lines.append(rutas.nativa(t["path"]))
     return "\n".join(lines) + "\n"
 
 

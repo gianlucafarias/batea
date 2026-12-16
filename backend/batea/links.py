@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -26,6 +27,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import config, plataforma
 
+_LETRA = re.compile(r"^[A-Za-z]:")
 APP_FILE = config.APP_DIR / "app.json"
 
 
@@ -64,8 +66,8 @@ def parse(url: str) -> dict:
         raise ValueError(f"Link de Batea desconocido: {url}")
     if kind == "tema" and not value.isdigit():
         raise ValueError("El id del tema tiene que ser un número")
-    if kind == "carpeta" and not value.startswith("/"):
-        value = "/" + value
+    if kind == "carpeta" and not value.startswith("/") and not (plataforma.ES_WINDOWS and _LETRA.match(value)):
+        value = "/" + value      # (Windows: `D:/Música` ya es una ruta completa)
     play = parse_qs(u.query).get("play", ["0"])[0] in ("1", "true", "si", "sí")
     return {"kind": kind, "value": value, "play": play and kind == "tema"}
 

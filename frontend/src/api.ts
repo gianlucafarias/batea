@@ -310,6 +310,7 @@ export const api = {
   keyFill: () => post<Job>('/api/keys/fill'),
   discover: (paths?: string[]) => post<Job>('/api/discover', paths ? { paths } : {}),
   discoverState: () => get<DiscoverState>('/api/discover'),
+  avisoDiscos: () => get<{ aviso: { texto: string } | null }>('/api/discos/aviso'),
   ignoreFolder: (folder: string) => post<{ quitados: number; ocultos: number }>('/api/discover/ignore', { folder }),
   analyzeTracks: (track_ids: number[], quality_track_ids: number[]) => post<Job>('/api/analyze/tracks', { track_ids, quality_track_ids }),
   analyzeQueue: (jobId: string, after: number) => get<AnalysisProgress>(`/api/analyze/queue?job_id=${jobId}&after=${after}`),

@@ -320,10 +320,16 @@ def discover_run(body: Paths | None = None) -> dict:
     return discover.start(paths or None).__dict__
 
 
+@app.get("/api/discos/aviso")
+def discos_aviso() -> dict:
+    """Windows: si un disco cambió de letra y Batea ya arregló sus rutas, el aviso (una sola vez). Si no, `aviso` es null."""
+    return {"aviso": discos.aviso()}
+
+
 @app.get("/api/discover")
 def discover_state() -> dict:
     with db.conn() as c:
-        return discover.folders(c)
+        return {**discover.folders(c), "equipo": plataforma.nombre_equipo()}
 
 
 @app.post("/api/discover/ignore")

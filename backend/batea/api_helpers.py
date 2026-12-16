@@ -146,6 +146,8 @@ def _artist_match(name: str, *fields: str | None) -> int:
 
 
 def dir_prefix(crate: str) -> str:
+    if plataforma.ES_WINDOWS:
+        return rutas.guardar(crate[4:]).rstrip("/") + "/"
     return crate[4:].rstrip("/") + "/"
 
 
@@ -353,7 +355,7 @@ def crate_track_ids(c: sqlite3.Connection, crate_id: int | str) -> tuple[str, li
     if crate in VIRTUAL_CRATES:
         name = VIRTUAL_CRATES[crate]
     elif crate.startswith("dir:"):
-        name = os.path.basename(crate[4:].rstrip("/")) or "Carpeta"
+        name = os.path.basename(dir_prefix(crate).rstrip("/")) or "Carpeta"
     elif crate.startswith("artist:"):
         name = crate[7:].strip() or "Artista"
     else:

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../store'
+import { nombreCarpeta } from '../rutas'
 import type { Crate, FolderNode } from '../types'
 import { IconChevron } from './icons'
 
@@ -24,7 +25,7 @@ export function folderCrate(crateId: string | null, folders: FolderNode[]): (Cra
   const last = trail[trail.length - 1]
   return {
     id: crateId, kind: 'dir', path,
-    name: last?.root ? last.n : path.split('/').pop() || path,
+    name: last?.root ? last.n : nombreCarpeta(path),
     count: last?.c ?? 0,
     trail: trail.slice(0, -1).map((n) => n.n),
     off: !!trail[0]?.off,
