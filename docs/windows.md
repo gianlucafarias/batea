@@ -112,6 +112,18 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
   - El archivo **VBRI** de la medición es sintético: el +1152 sale de él. Conviene confirmarlo con un MP3 de Fraunhofer real.
   - La versión de WebView2 del PC (el runner usa Edge 159).
 
+### Etapa 3, paso 4 (arranque y cierre)
+- **Falta WebView2**: al abrir con ventana, `arranque_win.webview2_instalado` busca el valor `pv` (distinto de vacío y de `0.0.0.0`) en las tres claves que documenta Microsoft: `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`, la misma sin `WOW6432Node` y la de `HKCU`. Si no está, un cuadro de Windows explica qué falta, da el link oficial (`https://developer.microsoft.com/microsoft-edge/webview2/`), pregunta si se abre la página y Batea se cierra.
+- **Una sola Batea**: mutex con nombre `Local\Batea-instancia-unica` (`CreateMutexW`, ctypes). Si ya existe: «Batea ya está abierta.» y se cierra. Traer la ventana existente al frente queda para después. `--server` (desarrollo y CI), `--selftest`, `--version` y `--run-module` no pasan por esto.
+- **Selftest sin consola**: con `sys.stdout` en `None` (exe `--windowed`), `--selftest` escribe a `%LOCALAPPDATA%\Batea\Logs\selftest.log` o al archivo de `BATEA_SELFTEST_LOG`; el código de salida es el de siempre.
+- **Links**: en el exe empaquetado `runtime.bundle_root()` y `links.APP_BUNDLE` son `sys.executable` (antes caían en `~/Applications/Batea.app`). Registrar `batea://` en el registro queda para el instalador.
+- **Exportaciones**: `config.EXPORT_DIR` sale de `plataforma.carpeta_musica() / "Batea"`: respeta una carpeta Música movida a OneDrive. En Mac es `~/Music/Batea`, como siempre.
+- **Procesos de análisis sueltos**: `analysis.py` y `keyfill.py` usan `ProcessPoolExecutor` (en Windows, `spawn`). Medido en CI (corrida 50087820953, `huerfanos_windows.py`): al matar el proceso principal en pleno análisis, **el proceso de análisis seguía vivo** pasados 20 s. Por eso Batea se mete al arrancar en un Job Object con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`arranque_win.matar_hijos_al_salir`, ctypes); los hijos lo heredan y Windows los mata cuando Batea termina, por cierre normal o a la fuerza. No frena el arranque si falla.
+  Resultado con el Job Object (corrida 50091443066, Windows Server 2025, Python 3.12.10): con un tema en análisis y un proceso hijo vivo, se mata al principal y el hijo desaparece en 2 s. Los cuatro jobs en verde.
+- `main()` llama a `multiprocessing.freeze_support()` primero: en el exe empaquetado de Windows los procesos de análisis se relanzan con `Batea.exe --multiprocessing-fork …` y sin eso abrirían otra Batea. En Mac y sin empaquetar no hace nada.
+- Pruebas: `tests/test_windows_arranque.py` (registro y ctypes falsos, `ES_WINDOWS` parchado; incluye que en Mac nada cambia). CI: job `huerfanos-windows` de `tests-windows.yml`.
+- **Falta el PC real** (`A VERIFICAR`): ver el cuadro de WebView2 (hay que desinstalar el runtime en un equipo de prueba), abrir Batea dos veces con el exe, y comprobar en el Administrador de tareas que al cerrar la ventana no queda ningún «Batea» (lo probado en CI es matar el proceso principal sin empaquetar; el exe empaquetado se prueba en el paso 5).
+
 ## Qué falta
 
 - Etapa 2 terminada (rutas y discos). Lo que sigue sin comprobar en un Windows real está en «Suposiciones sin comprobar».
