@@ -117,7 +117,7 @@ jobs:
           retention-days: 30
 
   # Paso 4: matar a Batea en medio de un análisis (como cerrar la ventana a la fuerza) no puede dejar procesos de análisis sueltos.
-  # Levanta el backend sin empaquetar contra una carpeta temporal, con audios generados (nada real). Si fallara, se agrega un Job Object al arrancar.
+  # Levanta el backend sin empaquetar contra una carpeta temporal, con audios generados (nada real). Sin el Job Object de `arranque_win.matar_hijos_al_salir` el proceso de análisis quedaba vivo (corrida 50087820953).
   huerfanos-windows:
     name: Procesos de análisis al matar a Batea
     runs-on: windows-latest

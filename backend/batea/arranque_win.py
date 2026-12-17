@@ -23,7 +23,22 @@ _WEBVIEW2_REGISTRO = (
 )
 MB_OK, MB_YESNO, MB_ICONERROR, MB_ICONINFORMATION, IDYES = 0x0, 0x4, 0x10, 0x40, 6
 
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+
 _mutex = None   # el identificador tiene que seguir vivo mientras Batea esté abierta
+_job = None     # ídem para el trabajo de Windows
+
+
+class _LimitesBasicos(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", ctypes.c_uint32),
+                ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32), ("SchedulingClass", ctypes.c_uint32)]
+
+
+class _LimitesExtendidos(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", _LimitesBasicos), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
 
 def _kernel32():
@@ -69,6 +84,34 @@ def ya_abierta() -> bool:
     return _ultimo_error() == ERROR_ALREADY_EXISTS
 
 
+def matar_hijos_al_salir() -> bool:
+    """Mete a Batea en un «trabajo» de Windows que mata a todos sus procesos cuando ella termina, aunque la maten a la fuerza.
+
+    Los procesos de análisis (`ProcessPoolExecutor`) son hijos de Batea y heredan el trabajo; sin esto, cerrar Batea en pleno
+    análisis los dejaba vivos (se midió en CI, ver docs/windows.md). True si quedó armado; si falla no frena el arranque.
+    """
+    global _job
+    k = _kernel32()
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    k.CreateJobObjectW.restype = ctypes.c_void_p
+    k.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    k.SetInformationJobObject.restype = ctypes.c_int
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    k.AssignProcessToJobObject.restype = ctypes.c_int
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return False
+    limites = _LimitesExtendidos()
+    limites.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not k.SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limites), ctypes.sizeof(limites)):
+        return False
+    if not k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        return False
+    _job = job
+    return True
+
+
 def avisar_sin_webview2() -> None:
     """Dice qué falta, ofrece abrir la descarga oficial de Microsoft y deja salir."""
     texto = ("Batea necesita WebView2, un componente gratuito de Microsoft, para mostrar su ventana. No está instalado en este equipo.\n\n"
@@ -81,6 +124,7 @@ def avisar_sin_webview2() -> None:
 
 def preparar(con_ventana: bool) -> bool:
     """Qué hay que comprobar antes de arrancar. False: ya se avisó a la persona y Batea tiene que cerrarse."""
+    matar_hijos_al_salir()
     if not con_ventana:   # `--server` (desarrollo y CI): sin ventana no hace falta WebView2 ni instancia única
         return True
     if ya_abierta():

@@ -2,6 +2,7 @@
 
 Corre en macOS parchando `plataforma.ES_WINDOWS` y con funciones falsas de ctypes y del registro. Cada parte tiene su
 prueba de que en Mac todo sigue como antes."""
+import ctypes
 import os
 import sys
 import tempfile
@@ -80,6 +81,40 @@ class WebView2Tests(unittest.TestCase):
             self.assertNotIn(voseo, args[1].lower())
 
 
+class TrabajoDeWindowsTests(unittest.TestCase):
+    def armar(self, **fallas):
+        kernel = MagicMock()
+        kernel.CreateJobObjectW.return_value = fallas.get("crear", 77)
+        kernel.SetInformationJobObject.return_value = fallas.get("configurar", 1)
+        kernel.AssignProcessToJobObject.return_value = fallas.get("asignar", 1)
+        kernel.GetCurrentProcess.return_value = 99
+        with patch.object(arranque_win, "_kernel32", return_value=kernel), patch.object(arranque_win, "_job", None):
+            return arranque_win.matar_hijos_al_salir(), kernel
+
+    def test_arma_el_trabajo_con_cierre_que_mata_y_se_asigna(self):
+        ok, kernel = self.armar()
+        self.assertTrue(ok)
+        job, clase, _, tamano = kernel.SetInformationJobObject.call_args.args
+        self.assertEqual((job, clase), (77, 9))     # JobObjectExtendedLimitInformation
+        self.assertEqual(tamano, ctypes.sizeof(arranque_win._LimitesExtendidos))
+        kernel.AssignProcessToJobObject.assert_called_once_with(77, 99)
+
+    def test_la_marca_de_matar_al_cerrar_esta_en_las_banderas(self):
+        capturadas = []
+        kernel = MagicMock()
+        kernel.CreateJobObjectW.return_value = 77
+        kernel.SetInformationJobObject.side_effect = lambda j, c, ptr, n: capturadas.append(ctypes.cast(ptr, ctypes.POINTER(arranque_win._LimitesExtendidos)).contents.BasicLimitInformation.LimitFlags) or 1
+        kernel.AssignProcessToJobObject.return_value = 1
+        with patch.object(arranque_win, "_kernel32", return_value=kernel), patch.object(arranque_win, "_job", None):
+            arranque_win.matar_hijos_al_salir()
+        self.assertEqual(capturadas, [0x2000])
+
+    def test_si_algo_falla_no_frena_el_arranque(self):
+        for falla in ({"crear": None}, {"configurar": 0}, {"asignar": 0}):
+            with self.subTest(falla=falla):
+                self.assertFalse(self.armar(**falla)[0])
+
+
 class InstanciaUnicaTests(unittest.TestCase):
     def mutex(self, error: int):
         kernel = MagicMock()
@@ -96,6 +131,15 @@ class InstanciaUnicaTests(unittest.TestCase):
     def test_mutex_ya_tomado_es_otra_batea(self):
         abierta, _ = self.mutex(183)   # ERROR_ALREADY_EXISTS
         self.assertTrue(abierta)
+
+    def setUp(self):
+        self.trabajo = self.enterContext(patch.object(arranque_win, "matar_hijos_al_salir"))
+
+    def test_preparar_arma_el_trabajo_siempre(self):
+        with patch.object(arranque_win, "ya_abierta", return_value=False), patch.object(arranque_win, "webview2_instalado", return_value=True):
+            arranque_win.preparar(con_ventana=True)
+            arranque_win.preparar(con_ventana=False)
+        self.assertEqual(self.trabajo.call_count, 2)
 
     def test_preparar_avisa_y_sale_si_ya_esta_abierta(self):
         with patch.object(arranque_win, "ya_abierta", return_value=True), patch.object(arranque_win, "_mensaje") as mensaje, \
