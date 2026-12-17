@@ -84,6 +84,8 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - `.m4a` / ALAC: sin soporte en Windows (no se reproduce ni se analiza). Es una decisión del usuario; agregarlo costaría PyAV (unos 30 MB).
 - CI: el job `audio-windows` levanta el backend con una base temporal y dos AIFF y comprueba en Edge real que cargan, suenan, saltan de posición y decodifican igual (`scripts/windows/aiff_backend_windows.py`).
 - Pruebas: `tests/test_audio_aiff_windows.py` (con `ES_WINDOWS` parchado, corre también en Mac).
+- Confirmado en CI (corrida 50081732057, Edge 159.0.4402.55, Windows Server 2025): por la ruta real del backend, el AIFF de 16 y el de 24 bit llegan como WAV con las mismas muestras, `Range` exacto,
+  y Edge los carga en `<audio>`, suena, salta a los 2 s y sigue, y `decodeAudioData` entrega 132300 muestras con la ráfaga en la misma muestra que el original. La conversión de un archivo de 3 s tarda menos de 0,1 s.
 
 ## Qué falta
 
