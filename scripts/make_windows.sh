@@ -38,7 +38,7 @@ echo "Batea $VERSION (beta) · x86_64 · huella ${FPFULL:0:12}"
 
 echo "→ [1/8] Entorno de Python 3.12 (aparte de cualquier otro)"
 python -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)' || { echo "Hace falta Python 3.12, hay $(python -V 2>&1)"; exit 1; }
-[[ -x "$VENV/Scripts/python.exe" ]] || python -m venv "$VENV"
+[[ -x "$VENV/Scripts/python.exe" ]] || python -m venv "$(wp "$VENV")"     # (Python de Windows: no entiende /d/a/... de Git Bash)
 PY="$VENV/Scripts/python.exe"
 "$PY" -m pip install --quiet --disable-pip-version-check --upgrade pip
 "$PY" -m pip install --quiet --disable-pip-version-check -r "$(wp "$ROOT/backend/requirements-windows.in")" \
