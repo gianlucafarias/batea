@@ -16,7 +16,14 @@ CACHE_DIR = APP_DIR / "cache"
 ARTWORK_CACHE = CACHE_DIR / "artwork"
 RB_SNAPSHOT_DIR = APP_DIR / "rekordbox-snapshot"
 SOURCES_DIR = APP_DIR / "sources"           # copias de las librerías de otros programas (una carpeta por programa)
-EXPORT_DIR = Path(os.environ.get("BATEA_EXPORT_DIR", HOME / "Music" / "Batea"))
+
+
+def export_dir() -> Path:
+    """Dónde van los XML, NML y M3U. Windows: la carpeta Música puede estar movida (OneDrive, otro disco) y `carpeta_musica` la resuelve; en Mac es ~/Music."""
+    return Path(os.environ.get("BATEA_EXPORT_DIR", plataforma.carpeta_musica() / "Batea"))
+
+
+EXPORT_DIR = export_dir()
 
 # rekordbox 6/7 (solo lectura: siempre se trabaja sobre una copia)
 RB_DIR = Path(os.environ.get("BATEA_RB_DIR", plataforma.carpeta_rekordbox_defecto()))

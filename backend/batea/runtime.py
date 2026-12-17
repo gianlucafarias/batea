@@ -10,15 +10,19 @@ import platform
 import sys
 from pathlib import Path
 
+from . import plataforma
+
 
 def frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
 def bundle_root() -> Path | None:
-    """La Batea.app en la que estamos corriendo (solo empaquetada)."""
+    """La Batea.app en la que estamos corriendo (solo empaquetada). En Windows, el propio Batea.exe."""
     if not frozen():
         return None
+    if plataforma.ES_WINDOWS:
+        return Path(sys.executable)
     for p in Path(sys.executable).resolve().parents:
         if p.suffix == ".app":
             return p

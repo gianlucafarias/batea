@@ -116,6 +116,42 @@ jobs:
           path: resultados-audio
           retention-days: 30
 
+  # Paso 4: matar a Batea en medio de un análisis (como cerrar la ventana a la fuerza) no puede dejar procesos de análisis sueltos.
+  # Levanta el backend sin empaquetar contra una carpeta temporal, con audios generados (nada real). Si fallara, se agrega un Job Object al arrancar.
+  huerfanos-windows:
+    name: Procesos de análisis al matar a Batea
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar el backend (solo en este job)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements-windows.in
+
+      - name: Matar al proceso principal en pleno análisis
+        shell: bash
+        run: python scripts/windows/huerfanos_windows.py --salida resultados-huerfanos
+
+      - name: Resumen del job
+        if: always()
+        shell: bash
+        run: |
+          if [ -f resultados-huerfanos/huerfanos.md ]; then cat resultados-huerfanos/huerfanos.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: huerfanos-windows-${{ github.run_id }}
+          path: resultados-huerfanos
+          retention-days: 14
+
   tests-mac:
     name: Backend en Mac (Python 3.12)
     runs-on: macos-15

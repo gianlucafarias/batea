@@ -29,6 +29,21 @@ def _tone_wav(path: Path) -> None:
 
 
 def run() -> int:
+    """Corre la prueba. Un exe de Windows sin consola (`--windowed`) no tiene stdout: el informe va a un archivo
+    (`BATEA_SELFTEST_LOG` o `%LOCALAPPDATA%\\Batea\\Logs\\selftest.log`) y el código de salida es el mismo."""
+    from . import plataforma
+
+    if sys.stdout is not None or not plataforma.ES_WINDOWS:
+        return _run()
+    import contextlib
+
+    log = Path(os.environ.get("BATEA_SELFTEST_LOG") or plataforma.carpeta_logs() / "selftest.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("w", encoding="utf-8", buffering=1) as f, contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
+        return _run()
+
+
+def _run() -> int:
     from . import config, runtime
 
     fails: list[str] = []
