@@ -15,7 +15,6 @@ export interface AudioExportSource {
   name: string
   timeline: SetTimeline
   defaultLimiter?: boolean
-  syncNotice?: boolean
 }
 
 export type ExportSettings = Pick<AudioExportStart, 'name' | 'folder' | 'format' | 'bits' | 'rate' | 'artist'> & {

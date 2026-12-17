@@ -1400,6 +1400,7 @@ input.input.bpmin { height: 44px; font-size: 30px; }
 .tour-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); transition: background var(--fast) ease-out, width var(--fast) ease-out; }
 .tour-dots i.on { width: 14px; border-radius: 3px; background: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .tour-hole, .tour-card { transition: none; } }
+.rec-hint { font-size: 11.5px; line-height: 1.4; margin: -2px 0 2px; }
 .origin { font-size: 11.5px; line-height: 1.4; margin-top: -6px; }
 
 /* ---- Gráfico de la caja (Ver gráfico) ---- */

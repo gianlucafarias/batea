@@ -144,7 +144,6 @@ function AudioExportDialog({ source, onStart, onClose }: { source: AudioExportSo
         <button type="button" className="btn primary" onClick={() => void reveal()}>Mostrar en Finder</button>
       </div>
     </> : <form onSubmit={(e) => { e.preventDefault(); void go() }}>
-      {source.syncNotice && <p className="audio-export-notice">B se va a exportar sincronizado con A.</p>}
       {(skipped.length > 0 || (source.kind === 'set' && tl.stretched.length > 0)) && <div className="audio-export-notice">
         {source.kind === 'set' && tl.stretched.length > 0 && <div>
           <strong>Muy estirados (más de 5 BPM)</strong>

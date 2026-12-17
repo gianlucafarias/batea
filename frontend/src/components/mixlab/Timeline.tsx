@@ -334,7 +334,9 @@ export const Timeline = memo(function Timeline(props: Props) {
 
   useLayoutEffect(() => {
     const { left, span } = view.current
-    setView(left, preset === 'all' ? props.timing.end : span)
+    // «Temas enteros» sigue el largo total, que cambia al mover B: mientras se arrastra la vista queda quieta, si no la escala
+    // se mueve bajo el puntero y los pasos por beat o compás dejan de coincidir con lo que se ve
+    setView(left, preset === 'all' && !drag.current?.active ? props.timing.end : span)
     dirty.current = true
     requestDraw()
   }, [props.timing, props.placement, props.style, props.automation, props.group, props.peaksA, props.peaksB, props.cuesA, props.cuesB, props.showCues, preset, requestDraw, setView])
@@ -417,6 +419,7 @@ export const Timeline = memo(function Timeline(props: Props) {
     }
     drag.current = null
     pending.current = null
+    if (d.active && preset === 'all') setView(0, data.current.timing.end)
     if (readout.current) readout.current.hidden = true
     delete e.currentTarget.dataset.dragging
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)

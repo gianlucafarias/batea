@@ -58,6 +58,20 @@ function offlineHelp(path: string | null | undefined) {
   return disk ? `${disk} no está conectado.` : 'No encuentro el archivo.'
 }
 
+const PROGRAM: Record<string, string> = { rekordbox: 'rekordbox', traktor: 'Traktor', serato: 'Serato' }
+
+/** De dónde sale el BPM y el tono de este tema, en una línea: así se entiende por qué puede diferir de otro programa. */
+function AnalysisOrigin({ d }: { d: TrackDetail }) {
+  const prog = PROGRAM[d.source] ?? null
+  const bpmFrom = d.analyzed === 'audio' ? 'Batea' : prog ?? 'Batea'
+  let key: string
+  if (!d.key) key = prog ? `${prog} no analizó el tono de este tema (activalo en ${prog} o completalo en Analizar e importar)` : 'sin tono todavía'
+  else if (d.key_est) key = 'estimado por Batea (puede no coincidir con rekordbox)'
+  else if (prog && d.analyzed !== 'audio') key = prog
+  else key = 'Batea o la etiqueta del archivo'
+  return <div className="origin faint">BPM: {bpmFrom} · Tono: {key}</div>
+}
+
 function Meta({ artist, bpm, k, extra }: { artist?: string | null; bpm?: number | null; k?: string | null; extra?: string | null }) {
   const parts: React.ReactNode[] = []
   if (artist) parts.push(<span className="ellipsis">{artist}</span>)
@@ -261,6 +275,7 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
             <Stat label="Tocado" n={d.play_count ?? 0} unit={d.play_count === 1 ? 'vez' : 'veces'} />
           </Stats>
         </div>
+        <AnalysisOrigin d={d} />
         {sourceAnalysis?.id === d.id && <SourceDifferences sources={sourceAnalysis.sources} track={d} />}
         <QualityCard trackId={d.id} online={!!d.online} />
 
@@ -364,6 +379,7 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
               </Seg>
             )}
           </div>
+          <div className="faint rec-hint">Temas que encajan por BPM y tono y son de tu mismo estilo: lo que ya tocaste, tus playlists y carpetas. Pasá el mouse para ver todos los motivos.</div>
           {recs === null && <div className="faint">Buscando…</div>}
           <HoverList className="rel-list">
             {recs?.slice(0, allRecs ? 30 : 6).map((r) => {

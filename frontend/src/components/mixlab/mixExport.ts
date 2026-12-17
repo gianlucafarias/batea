@@ -9,7 +9,8 @@ export function mixExportSource(
 ): AudioExportSource {
   const tune = mix.tune ?? FLAT_TUNE
   const speedA = 1 + tune.tempoA / 100
-  const speedB = speedA * playbackRate(A, B)
+  // igual que la mezcla en vivo (MixLab): con sync B sigue a A; sin sync vale su propio tempo, sobre el original de B
+  const speedB = tune.sync ? speedA * playbackRate(A, B) : 1 + tune.tempoB / 100
   const barSec = A.bar / speedA
   const items: SetPlanItem[] = [A, B].map(({ t, g, db, dur }, occ) => ({
     occ, track_id: t.id, title: t.title ?? 'Sin título', artist: t.artist, bpm: g.bpm, key: t.key, duration: durations[occ] ?? dur,
@@ -29,5 +30,5 @@ export function mixExportSource(
     bpm: 240 / barSec,
     playback: { barSec, tracks: { 0: { speed: speedA, vinyl: !keylock }, 1: { speed: speedB, vinyl: !keylock } } },
   })
-  return { kind: 'mix', title, name: exportName(title), timeline, syncNotice: !tune.sync }
+  return { kind: 'mix', title, name: exportName(title), timeline }
 }
