@@ -15,12 +15,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from batea import rutas
 from batea.db import canon_path
 from batea.sources import serato_tlv as tlv
 from batea.sources.serato import SeratoSource, key_to_camelot
 from tests.fixtures.serato.build import (
     BASS, GARDEN, LEGACY, MASTER, SHARD, START, SUN, VOLUME, legacy_library, modern_library, record,
 )
+from tests.test_discos import CapaDeDiscos
 
 FIXTURES = Path(__file__).parent / "fixtures" / "serato"
 
@@ -64,10 +66,19 @@ class SeratoMappingTests(unittest.TestCase):
 
 
 class SeratoSourceTests(unittest.TestCase):
+    # `win`: la forma de Windows (discos simulados). En Windows es la única; en macOS la corre `SeratoSourceWindowsForzadoTests`.
+    win = sys.platform == "win32"
+
     def setUp(self):
         self.temp = Path(self.enterContext(tempfile.TemporaryDirectory(prefix=".test-", dir=FIXTURES))).absolute()
         self.home = self.temp / "home"
-        self.volume = self.home / "Volumes" / VOLUME
+        self.volume = self.home / "Volumes" / ("Z" if self.win else VOLUME)
+        self.disco = "Z:" if self.win else VOLUME       # cómo se llama el disco externo
+        # La letra Z: es inventada: la capa la redirige a una carpeta temporal para que `os.path.exists` la vea.
+        self.garden_raw = f"{self.disco}/{GARDEN}" if self.win else None
+        self.volume_uri = f"file:///{self.disco}/_Serato_/Library/location.sqlite" if self.win else None
+        if self.win:
+            self.enterContext(CapaDeDiscos(self.temp / "capa")).montar("Z:", "AAAA0001", carpeta=self.volume)
         self.cache = self.temp / "cache"
         self.enterContext(patch.dict(os.environ, {"BATEA_SERATO_DIR": str(self.home)}))
         self.pgrep = Mock(return_value=SimpleNamespace(returncode=1))
@@ -76,6 +87,20 @@ class SeratoSourceTests(unittest.TestCase):
             CompletedProcess=subprocess.CompletedProcess,
         )))
         self.source = SeratoSource()
+
+    def ruta(self, relativa):
+        """Cómo guarda Batea un tema que Serato nombra relativo a la raíz del disco del sistema."""
+        return rutas.guardar(self.home.anchor) + relativa if self.win else "/" + relativa
+
+    def ruta_disco(self, relativa):
+        """Lo mismo para un tema del disco externo."""
+        return f"{self.disco}/{relativa}" if self.win else str(self.volume / relativa)
+
+    def libreria_vieja(self):
+        return legacy_library(self.home, self.volume, self.garden_raw)
+
+    def libreria_nueva(self):
+        return modern_library(self.home, self.volume, self.volume_uri)
 
     @unittest.skipUnless(sys.platform == "darwin", "solo macOS: comprueba el argv de pgrep")
     def test_discover_lists_both_formats_and_external_volume_without_reads(self):
@@ -109,32 +134,32 @@ class SeratoSourceTests(unittest.TestCase):
             self.assertEqual((info.found, info.locations, info.version, info.detail, info.app_running),
                              (False, [], None, None, False))
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_manual_file_directory_and_custom_mounts(self):
-        legacy = legacy_library(self.home, self.volume)
-        master = self.enterContext(modern_library(self.home, self.volume))
+        legacy = self.libreria_vieja()
+        master = self.enterContext(self.libreria_nueva())
         for root in (master, master.parent, master.parent.parent, legacy, legacy / "database V2"):
             with self.subTest(root=root):
                 paths = {loc.path for loc in SeratoSource(root).discover().locations}
                 self.assertEqual(paths, {master, legacy / "database V2",
                                          self.volume / SHARD, self.volume / "_Serato_/database V2"})
 
-        drive = self.temp / "mounts" / "Copia"
+        copia = "Y:" if self.win else "Copia"
+        drive = self.temp / "mounts" / copia.rstrip(":")
         shutil.copytree(self.volume, drive)
         source = SeratoSource(root=self.home, volumes=drive.parent)
         locations = {(loc.path, loc.volume) for loc in source.discover().locations}
-        self.assertIn((drive / SHARD, "Copia"), locations)
-        self.assertNotIn((self.volume / SHARD, VOLUME), locations)
+        self.assertIn((drive / SHARD, copia), locations)
+        self.assertNotIn((self.volume / SHARD, self.disco), locations)
 
         for root in (drive, drive / "_Serato_", drive / SHARD):
             with self.subTest(root=root):
-                loc = SeratoSource(root).discover().locations[0]
-                self.assertEqual((loc.path, loc.volume), (drive / SHARD, "Copia"))
+                loc = SeratoSource(root, **({"volumes": drive.parent} if self.win else {})).discover().locations[0]
+                self.assertEqual((loc.path, loc.volume), (drive / SHARD, copia))
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_legacy_snapshot_tracks_crates_rules_and_history(self):
-        serato = legacy_library(self.home, self.volume)
-        local_garden = self.volume / unicodedata.normalize("NFD", GARDEN)
+        serato = self.libreria_vieja()
+        # macOS guarda los nombres en NFD; en Windows el nombre es el que escribe Serato, sin conversión.
+        local_garden = self.volume / (GARDEN if self.win else unicodedata.normalize("NFD", GARDEN))
         local_garden.parent.mkdir()
         local_garden.touch()
         loc = self.source.discover().locations[0]
@@ -151,18 +176,23 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual((dump.kind, dump.version, dump.warnings), ("serato", "3.x", []))
         tracks = {track.ext_id: track for track in dump.tracks}
         self.assertEqual(len(tracks), 4)
-        bass_id, sun_id, garden_id = map(canon_path, ("/" + BASS, "/" + SUN, str(local_garden)))
+        bass_id, sun_id, garden_id = map(canon_path, (self.ruta(BASS), self.ruta(SUN), self.ruta_disco(GARDEN) if self.win else str(local_garden)))
         bass = tracks[bass_id]
         self.assertEqual((bass.path_raw, bass.path, bass.title, bass.artist, bass.album, bass.genre),
-                         (BASS, "/" + BASS, "Bajo (versión 3)", "Dúo", "Isla", "House"))
+                         (BASS, self.ruta(BASS), "Bajo (versión 3)", "Dúo", "Isla", "House"))
         self.assertEqual((bass.label, bass.comment, bass.bpm, bass.key_raw, bass.key_camelot),
                          ("Río", "Entrada fría", 123.5, "Abm", "1A"))
         self.assertEqual((bass.duration, bass.filesize, bass.bitrate, bass.year), (192.5, 2621440, 320, 2020))
         self.assertEqual((bass.color, bass.rating, bass.play_count, bass.date_added, bass.cues, bass.grid),
                          ("#123ABC", None, 7, "2023-11-14", [], []))
-        with patch("batea.sources.serato.os.path.exists", side_effect=lambda path: path == str(local_garden)):
-            unicode_dump = self.source.read(snap, loc)
-        self.assertEqual(next(track.path for track in unicode_dump.tracks if track.ext_id == garden_id), str(local_garden))
+        if self.win:
+            garden = next(track.path for track in dump.tracks if track.ext_id == garden_id)
+            self.assertEqual(garden, self.ruta_disco(GARDEN))
+            self.assertTrue(os.path.exists(garden))
+        else:
+            with patch("batea.sources.serato.os.path.exists", side_effect=lambda path: path == str(local_garden)):
+                unicode_dump = self.source.read(snap, loc)
+            self.assertEqual(next(track.path for track in unicode_dump.tracks if track.ext_id == garden_id), str(local_garden))
         self.assertEqual(tracks[sun_id].filesize, 12345)
 
         crates = {crate.name: crate for crate in dump.crates}
@@ -187,11 +217,10 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual([p.duration_s for p in session.plays], [28, 14, 18])
         play = session.plays[0]
         self.assertEqual((play.on_air, play.title, play.artist, play.path, play.bpm, play.key_camelot, play.deck),
-                         (True, "Bajo de archivo", "Dúo de archivo", "/" + BASS, 124, "1A", 2))
+                         (True, "Bajo de archivo", "Dúo de archivo", self.ruta(BASS), 124, "1A", 2))
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_sqlite_snapshot_includes_wal_assets_across_disks_and_sparse_schema(self):
-        master = self.enterContext(modern_library(self.home, self.volume))
+        master = self.enterContext(self.libreria_nueva())
         loc = self.source.discover().locations[0]
         snap = self.source.snapshot(loc, self.cache)
         copy, = snap.glob("*/master.sqlite")
@@ -213,14 +242,14 @@ class SeratoSourceTests(unittest.TestCase):
 
         tracks = {t.ext_id: t for t in dump.tracks}
         self.assertEqual(len(tracks), 4)
-        bass, sun, garden = map(canon_path, ("/" + BASS, "/" + SUN, str(self.volume / GARDEN)))
+        bass, sun, garden = map(canon_path, (self.ruta(BASS), self.ruta(SUN), self.ruta_disco(GARDEN)))
         self.assertEqual((tracks[bass].title, tracks[bass].comment, tracks[bass].rating, tracks[bass].color),
                          ("Bajo 4", "Remaster", 3.5, "#112233"))
         self.assertEqual((tracks[bass].duration, tracks[bass].filesize, tracks[bass].play_count,
                           tracks[bass].key_camelot), (192.5, 20155, 13, "8A"))
         self.assertEqual((tracks[garden].duration, tracks[garden].key_camelot, tracks[garden].rating),
                          (211.5, "12A", None))
-        self.assertEqual(tracks[sun].path, "/" + SUN)
+        self.assertEqual(tracks[sun].path, self.ruta(SUN))
         crates = {crate.name: crate for crate in dump.crates}
         self.assertNotIn("Library", crates)
         self.assertNotIn("Prepare", crates)
@@ -237,12 +266,11 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual([p.track_ext_id for p in session.plays], [bass, garden, sun, None])
         self.assertEqual([p.duration_s for p in session.plays], [28, None, None, None])
         self.assertEqual([p.deck for p in session.plays], [1, 3, 4, 2])
-        self.assertEqual(session.plays[-1].path, str(self.volume / "Sets/Borrado.wav"))
+        self.assertEqual(session.plays[-1].path, self.ruta_disco("Sets/Borrado.wav"))
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_merges_partial_migration_and_preserves_distinct_repeats(self):
-        legacy_library(self.home, self.volume)
-        self.enterContext(modern_library(self.home, self.volume))
+        self.libreria_vieja()
+        self.enterContext(self.libreria_nueva())
         loc = self.source.discover().locations[-1]  # el snapshot también incluye las bases modernas desde una selección 3.x
         dump = self.source.read(self.source.snapshot(loc, self.cache), loc)
         self.assertEqual(len(dump.tracks), 4)
@@ -257,12 +285,11 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertEqual([p.position for p in merged.plays], list(range(5)))
         self.assertEqual(merged.plays[2].duration_s, 18)
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_reads_legacy_sessions_even_if_only_modern_database_remains(self):
-        serato = legacy_library(self.home, self.volume)
+        serato = self.libreria_vieja()
         (serato / "database V2").unlink()
         (self.volume / "_Serato_/database V2").unlink()
-        self.enterContext(modern_library(self.home, self.volume))
+        self.enterContext(self.libreria_nueva())
         loc = self.source.discover().locations[0]
         dump = self.source.read(self.source.snapshot(loc, self.cache), loc)
         self.assertEqual([s.plays[0].title for s in dump.sessions], ["Borrado", "Bajo en vivo"])
@@ -305,6 +332,15 @@ class SeratoSourceTests(unittest.TestCase):
             """).fetchall()
             self.assertEqual(rows, [("Bajo (versión 3)", "Sol", 1), ("Sol", "Jardín 3", 1)])
             self.assertIsNone(con.execute("SELECT last_played FROM tracks WHERE title='Carga'").fetchone()[0])
+
+
+class SeratoSourceWindowsForzadoTests(SeratoSourceTests):
+    """Las mismas pruebas con la forma de Windows (discos simulados `Z:` e `Y:`), para que macOS también las corra."""
+    win = True
+    # Las que comprueban cosas de macOS o corren un proceso aparte con el sistema real no se repiten.
+    test_discover_lists_both_formats_and_external_volume_without_reads = None
+    test_missing_libraries_and_pgrep_failure = None
+    test_registry_sync_imports_tracks_crates_sessions_and_transitions = None
 
 
 if __name__ == "__main__":

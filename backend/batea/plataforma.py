@@ -52,19 +52,29 @@ def carpeta_datos_defecto() -> Path:
     return Path.home() / "Library" / "Application Support" / "Batea"
 
 
-def _documentos_windows() -> Path:
-    """Carpeta Documentos del usuario: puede estar movida (OneDrive, otro disco), así que se lee de «User Shell Folders» (`Personal`)."""
+def _carpeta_usuario_windows(valor: str, defecto: str) -> Path:
+    """Carpeta del usuario que puede estar movida (OneDrive, otro disco): se lee de «User Shell Folders» y, si falla, `%USERPROFILE%\\<defecto>`."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
-            return Path(os.path.expandvars(winreg.QueryValueEx(k, "Personal")[0]))
+            return Path(os.path.expandvars(winreg.QueryValueEx(k, valor)[0]))
     except (ImportError, OSError):
-        return _userprofile() / "Documents"
+        return _userprofile() / defecto
+
+
+def _documentos_windows() -> Path:
+    """Carpeta Documentos del usuario (`Personal`)."""
+    return _carpeta_usuario_windows("Personal", "Documents")
 
 
 def carpeta_documentos() -> Path:
     """Carpeta Documentos (ahí guarda Traktor su colección: `Native Instruments\\Traktor x.y.z`)."""
     return _documentos_windows() if ES_WINDOWS else Path.home() / "Documents"
+
+
+def carpeta_musica() -> Path:
+    """Carpeta Música del usuario (ahí está la carpeta `_Serato_` del disco del sistema). Windows: `My Music` del registro, que puede estar en otro disco."""
+    return _carpeta_usuario_windows("My Music", "Music") if ES_WINDOWS else Path.home() / "Music"
 
 
 def carpeta_logs() -> Path:
@@ -84,10 +94,21 @@ def carpeta_rekordbox_defecto() -> Path:
 def serato_soporte() -> Path:
     """Carpeta de librería de Serato, relativa a la carpeta personal."""
     if ES_WINDOWS:
-        # La librería vieja (Music\_Serato_\database V2) ya la busca sources/serato.py bajo la carpeta personal.
-        # A VERIFICAR en Windows: dónde guarda Serato 4/5 su master.sqlite (mejor suposición: %APPDATA%\Serato\Library).
+        # La librería vieja (Music\_Serato_\database V2) la busca sources/serato.py en la carpeta Música (`carpeta_musica`).
+        # A VERIFICAR en Windows: dónde guarda Serato 4/5 su master.sqlite (mejor suposición: %APPDATA%\Serato\Library). Ver `serato_soportes`.
         return Path("AppData/Roaming/Serato/Library")
     return Path("Library/Application Support/Serato/Library")
+
+
+def serato_soportes() -> list[Path]:
+    """Todos los lugares donde puede estar la librería nueva de Serato (relativos a la carpeta personal), el principal primero.
+
+    macOS: uno solo. Windows, A VERIFICAR (ninguno está confirmado para Serato DJ Pro): `%APPDATA%\Serato\Library` (la suposición de siempre),
+    `%LOCALAPPDATA%\Serato\Serato DJ\Library` (un mensaje del foro de Serato sobre la versión 4.x, junio de 2026) y
+    `%LOCALAPPDATA%\Serato\Library` (donde la ayuda de Serato dice que Serato Studio guarda `master.sqlite`)."""
+    if ES_WINDOWS:
+        return [serato_soporte(), Path("AppData/Local/Serato/Serato DJ/Library"), Path("AppData/Local/Serato/Library")]
+    return [serato_soporte()]
 
 
 def config_claude_desktop() -> Path:

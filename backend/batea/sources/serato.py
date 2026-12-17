@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import posixpath
 import re
 import shutil
 import sqlite3
@@ -21,18 +22,20 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .. import plataforma
+from .. import discos, plataforma, rutas
 from ..db import canon_path as _path_id
 from ..keys import to_camelot
 from . import serato_tlv as tlv
 from .base import LABELS, SourceDump, SourceInfo, SourceLocation, SrcCrate, SrcPlay, SrcSession, SrcTrack
 
+_LETRA = re.compile(r"[A-Za-z]:/")
 _LEGACY = "database V2"
 _MASTER = "master.sqlite"
 _ROOT = "root.sqlite"
 _LOCATION = "location.sqlite"
 _DATABASES = {_LEGACY, _MASTER, _ROOT, _LOCATION}
 _SUPPORT = plataforma.serato_soporte()
+_SUPPORTS = plataforma.serato_soportes()
 _MUSIC = Path("Music/_Serato_")
 _LEGACY_FILES = ("Subcrates/*.crate", "SmartCrates/*.scrate", "History/Sessions/*.session",
                  "History/history.database", "neworder.pref")
@@ -49,6 +52,8 @@ class _Library:
 
     @property
     def volume(self) -> str | None:
+        if plataforma.ES_WINDOWS:
+            return rutas.partir_raiz(str(self.root))[0] or None     # la letra del disco (`D:`)
         return self.root.name or None
 
 
@@ -75,20 +80,42 @@ class SeratoSource:
         real_home = Path.home()
         self.home = _library_home(self.directory) if self.directory else real_home
         self.volumes = volumes or (Path("/Volumes") if self.home == real_home else self.home / "Volumes")
+        # Windows: los discos salen de plataforma.discos(); solo con `volumes=` (o una carpeta indicada a mano) son carpetas simuladas, una por letra.
+        self._discos_reales = volumes is None and self.home == real_home
+        self.music = plataforma.carpeta_musica() if self.home == real_home else self.home / "Music"
+        self.boot = self._raiz_de(self.music) if plataforma.ES_WINDOWS else Path("/")
+        self.boot_volume = _Library(self.music, self.boot).volume      # el disco de la carpeta Música no es «otro disco»
+
+    def _unidades(self) -> list[tuple[Path, Path]]:
+        """(raíz como la guarda Batea, carpeta donde se lee) de cada disco. macOS: los volúmenes de siempre. Windows: `D:/` y `D:/`
+        (simulados: la carpeta `D` de `volumes` es el disco `D:`)."""
+        if not plataforma.ES_WINDOWS:
+            try:
+                mounts = sorted(self.volumes.iterdir())
+            except OSError:
+                mounts = []
+            return [(mount, mount) for mount in mounts if mount.is_dir()]
+        if self._discos_reales:
+            return [(Path(d.raiz), Path(d.raiz)) for d in plataforma.discos() if d.tipo != "red"]
+        try:
+            carpetas = sorted(self.volumes.iterdir())
+        except OSError:
+            carpetas = []
+        return [(Path(f"{c.name.upper()}:/"), c) for c in carpetas if c.is_dir()]
+
+    def _raiz_de(self, ruta: Path) -> Path:
+        """Windows: la raíz del disco donde está una carpeta, que es contra lo que Serato escribe las rutas de ese disco (sin letra)."""
+        for raiz, carpeta in self._unidades() if not self._discos_reales else ():
+            if ruta == carpeta or carpeta in ruta.parents:
+                return raiz
+        return Path(ruta.anchor)
 
     def _candidates(self) -> list[_Library]:
-        boot = Path("/")
-        libraries = [
-            _Library(self.home / _SUPPORT / _MASTER, boot),
-            _Library(self.home / _MUSIC / _LEGACY, boot),
-        ]
-        try:
-            mounts = sorted(self.volumes.iterdir())
-        except OSError:
-            mounts = []
-        for mount in mounts:
-            if mount.is_dir():
-                libraries.extend(_drive_libraries(mount / "_Serato_", mount))
+        boot = self.boot
+        libraries = [_Library(self.home / support / _MASTER, boot) for support in _SUPPORTS]
+        libraries.append(_Library(self.music / "_Serato_" / _LEGACY, boot))
+        for raiz, carpeta in self._unidades():
+            libraries.extend(_drive_libraries(carpeta / "_Serato_", raiz))
 
         if self.directory:
             directory = self.directory
@@ -101,6 +128,8 @@ class SeratoSource:
                 or (mount.name != "Music" and (legacy_dir / "Library" / _LOCATION).is_file())
             )
             volume_root = mount if on_external_drive else boot
+            if plataforma.ES_WINDOWS:      # Serato escribe las rutas relativas a la raíz del disco donde está su carpeta
+                volume_root = self._raiz_de(mount)
             for folder in (directory, directory / "Library"):
                 libraries.extend(_Library(folder / name, boot) for name in (_MASTER, _ROOT))
             libraries.extend(_drive_libraries(legacy_dir, volume_root))
@@ -122,7 +151,7 @@ class SeratoSource:
                 continue
             if stat.S_ISREG(status.st_mode):
                 locations.append(SourceLocation(library.path, library.version, library.volume, status.st_mtime))
-        volumes = list(dict.fromkeys(loc.volume for loc in locations if loc.volume))
+        volumes = list(dict.fromkeys(loc.volume for loc in locations if loc.volume and loc.volume != self.boot_volume))
         detail = None
         if volumes:
             detail = ("también en el disco " if len(volumes) == 1 else "también en los discos ") + ", ".join(volumes)
@@ -136,12 +165,12 @@ class SeratoSource:
         selected = next((lib for lib in candidates if lib.path == loc.path), None)
         if selected is None:
             root = loc.path.parent if loc.path.name == _LEGACY else loc.path.parent.parent
-            selected = _Library(loc.path, root.parent if loc.volume else Path("/"))
+            selected = _Library(loc.path, (self._raiz_de(root.parent) if plataforma.ES_WINDOWS else root.parent) if loc.volume else self.boot)
             candidates.insert(0, selected)
-        companions = [_Library(lib.path.with_name(_ROOT), Path("/"))
+        companions = [_Library(lib.path.with_name(_ROOT), self.boot)
                       for lib in candidates if lib.path.name == _MASTER and lib.path.is_file()]
         candidates.extend(companions)
-        candidates.append(_Library(self.home / _SUPPORT / _ROOT, Path("/")))
+        candidates.extend(_Library(self.home / support / _ROOT, self.boot) for support in _SUPPORTS)
 
         cache_dir.mkdir(parents=True, exist_ok=True)
         snap = Path(tempfile.mkdtemp(prefix="serato-", dir=cache_dir))
@@ -175,7 +204,7 @@ class SeratoSource:
         modern = [lib for lib in libraries if lib.version == "4/5"]
         legacy = [lib for lib in libraries if lib.version == "3.x"]
 
-        crate_batches, modern_sessions = _read_sqlite(modern, tracks)
+        crate_batches, modern_sessions = _read_sqlite(modern, tracks, self.boot)
         old_sessions = []
         for library in legacy:
             for track in _legacy_tracks(library):
@@ -197,7 +226,7 @@ class SeratoSource:
 
 
 def _library_home(directory: Path) -> Path:
-    for suffix in (_SUPPORT, _SUPPORT.parent, _MUSIC, _MUSIC / "Library"):
+    for suffix in (*_SUPPORTS, *(support.parent for support in _SUPPORTS), _MUSIC, _MUSIC / "Library"):
         if directory.parts[-len(suffix.parts):] == suffix.parts:
             return directory.parents[len(suffix.parts) - 1]
     return directory
@@ -307,7 +336,10 @@ def _uri_path(value: str) -> str | None:
             uri = urlsplit(value)
         except ValueError:
             return None
-        return unquote(uri.path) if uri.netloc in {"", "localhost"} else None
+        if uri.netloc not in {"", "localhost"}:
+            return None
+        path = unquote(uri.path)
+        return path[1:] if plataforma.ES_WINDOWS and re.match(r"/[A-Za-z]:", path) else path     # `file:///D:/x` -> `D:/x`
     return value if "://" not in value else None
 
 
@@ -315,6 +347,8 @@ def _audio_path(raw: str | None, root: Path) -> str | None:
     decoded = _uri_path(raw) if raw else None
     if not decoded or "\0" in decoded:
         return None
+    if plataforma.ES_WINDOWS:
+        return _audio_path_windows(decoded, root)
     path = os.path.normpath(str(root / decoded))
     nfc = unicodedata.normalize("NFC", path)
     nfd = unicodedata.normalize("NFD", path)
@@ -328,6 +362,15 @@ def _audio_path(raw: str | None, root: Path) -> str | None:
         if os.path.exists(candidate):
             return candidate
     return nfc
+
+
+def _audio_path_windows(decoded: str, root: Path) -> str:
+    """Una ruta de Serato en Windows -> `D:/Música/x.mp3`. Las de Serato son relativas a la raíz del disco y sin letra (`Music/a.mp3` en `E:` es `E:/Music/a.mp3`);
+    una que ya trae letra o `//servidor/recurso` se deja. Acepta `/` y `\\`. No se pasa a NFC ni a NFD: NTFS distingue las dos formas."""
+    ruta = rutas.guardar(decoded)
+    if not (_LETRA.match(ruta) or ruta.startswith("//")):
+        ruta = rutas.guardar(str(root)).rstrip("/") + "/" + ruta.lstrip("/")
+    return discos.guardar(posixpath.normpath(ruta))
 
 
 def _add_track(tracks: dict[str, SrcTrack], track: SrcTrack) -> None:
@@ -347,12 +390,13 @@ def _rows(db: sqlite3.Connection, table: str, names: str):
             yield dict(zip(selected, row))
 
 
-def _volume_roots(db: sqlite3.Connection) -> dict:
+def _volume_roots(db: sqlite3.Connection, boot: Path = Path("/")) -> dict:
+    """Raíz de cada ubicación de la base. `boot` es la raíz del disco del sistema (macOS: `/`; Windows: la raíz del disco de la carpeta Música)."""
     roots = {}
     for row in _rows(db, "location", "id path"):
         raw = _text(row.get("path"))
         path = _uri_path(raw) if raw else None
-        if row.get("id") is not None and path and path.startswith("/"):
+        if row.get("id") is not None and path and (path.startswith("/") or (plataforma.ES_WINDOWS and _LETRA.match(path.replace("\\", "/")))):
             roots[row["id"]] = Path(path)
     for row in _rows(db, "connection", "location_id database_uri"):
         raw = _text(row.get("database_uri"))
@@ -361,8 +405,9 @@ def _volume_roots(db: sqlite3.Connection) -> dict:
             continue
         db_path = Path(path)
         if db_path.name == _ROOT:
-            roots[row["location_id"]] = Path("/")
-        elif db_path.is_absolute() and db_path.name == _LOCATION and db_path.parent.parent.name == "_Serato_":
+            roots[row["location_id"]] = boot
+        elif (db_path.is_absolute() or (plataforma.ES_WINDOWS and _LETRA.match(path.replace("\\", "/")))) \
+                and db_path.name == _LOCATION and db_path.parent.parent.name == "_Serato_":
             roots[row["location_id"]] = db_path.parent.parent.parent
     return roots
 
@@ -371,7 +416,7 @@ def _file_reference(row: dict) -> str | None:
     portable_id = _text(row.get("portable_id"))
     filename = _text(row.get("file_name"))
     # file_name suele ser solo el nombre, sin directorio. No inventar una ruta.
-    return portable_id or (filename if filename and "/" in filename else None)
+    return portable_id or (filename if filename and ("/" in filename or (plataforma.ES_WINDOWS and "\\" in filename)) else None)
 
 
 def _sqlite_track(row: dict, library: _Library, root: Path) -> SrcTrack | None:
@@ -405,7 +450,7 @@ def _sqlite_track(row: dict, library: _Library, root: Path) -> SrcTrack | None:
     )
 
 
-def _read_sqlite(libraries: list[_Library], tracks: dict[str, SrcTrack]):
+def _read_sqlite(libraries: list[_Library], tracks: dict[str, SrcTrack], boot: Path = Path("/")):
     crate_batches = []
     sessions = []
     with ExitStack() as stack:
@@ -413,7 +458,7 @@ def _read_sqlite(libraries: list[_Library], tracks: dict[str, SrcTrack]):
         master_roots = {}
         for library in libraries:
             con = stack.enter_context(closing(sqlite3.connect(f"{library.path.absolute().as_uri()}?mode=ro", uri=True)))
-            roots = _volume_roots(con)
+            roots = _volume_roots(con, boot)
             if library.path.name == _MASTER:
                 master_roots.update(roots)
             databases.append((library, con, roots))

@@ -591,3 +591,24 @@ Pasos 9 y 10 del plan, más el aviso del cambio de letra del bloque C. En macOS 
 **Pruebas:** `backend/tests/test_exportaciones_windows.py`, `frontend/tests/rutas.test.mjs`, y la expectativa de `test_export.M3uTests` ahora usa `rutas.nativa` (en Windows el M3U lleva `\`). En Windows CI, el M3U de archivos reales trae las rutas nativas y los archivos existen.
 Siguen saltadas 9 pruebas, todas de Serato (bloque E).
 
+---
+
+## Bloque E: Serato
+
+Paso 8 del plan, y el último de la etapa 2. En macOS todo da lo mismo que antes (pruebas que copian la expresión anterior; los golden del bloque A y sus fixtures no se tocaron).
+
+**Qué se confirmó y qué no** (detalle y fuentes en `docs/windows.md`, «Suposiciones sin comprobar»)
+- Confirmado: la `_Serato_` del disco del sistema está en la carpeta Música del usuario y Serato crea otra en la raíz de cada disco externo ([ayuda de Serato](https://support.serato.com/hc/en-us/articles/204022904));
+  las rutas de las cajas son relativas a la raíz de su disco y sin letra ([serato-tools #55](https://github.com/bvandrc/serato-tools/issues/55)).
+- A VERIFICAR: dónde está `master.sqlite` de Serato DJ Pro 4/5 en Windows (tres lugares posibles), qué barra usan las rutas, la forma de `location.sqlite` / `history_entry` / `connection.database_uri` y las sesiones del historial.
+
+**Código**
+- `plataforma.carpeta_musica()` (registro `My Music`, como `carpeta_documentos`) y `plataforma.serato_soportes()` (lugares de la librería nueva; en macOS uno solo).
+- `SeratoSource`: `music` (carpeta Música) y `boot` (la raíz del sistema; en Windows, el disco de la carpeta Música). `_unidades()` da (raíz, carpeta) de cada disco: en Windows sale de `plataforma.discos()` (sin los de red) y con `volumes=` es un directorio con una carpeta por letra (`Z` es `Z:`);
+  en macOS son los `/Volumes` de siempre. Con una carpeta indicada a mano (`BATEA_SERATO_DIR`) la raíz es la del disco donde está la carpeta.
+- `_audio_path` en Windows (`_audio_path_windows`): relativa -> `<raíz>/<ruta>` con `/` y `\`, `normpath`, y sale por `discos.guardar`; sin NFC ni NFD. `_uri_path`: `file:///D:/x` -> `D:/x`. `_Library.volume`: la letra.
+  `_volume_roots(db, boot)` recibe la raíz del sistema (antes `/`) y acepta rutas con letra. `nowplaying_serato` usa lo mismo (`boot`, `_file_reference`, `SeratoSource().music`).
+- Cambia el resultado en macOS: nada. `_MUSIC` (`Music/_Serato_`) sigue para reconocer la carpeta personal a partir de una ruta indicada; `home / _MUSIC` es ahora `music / "_Serato_"`, que en macOS es lo mismo.
+
+**Pruebas**: las 9 vuelven (ver `docs/windows.md`); `tests/test_serato_windows.py` agrega las tablas de rutas, la letra vieja, bibliotecas del sistema y externas, equivalencia con macOS y una biblioteca mínima con archivos reales.
+Las `fixtures/serato/build.py` aceptan la `database_uri` y la ruta del disco externo como parámetros (los valores de macOS son los de antes).

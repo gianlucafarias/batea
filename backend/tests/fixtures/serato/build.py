@@ -4,7 +4,9 @@ from pathlib import Path
 import sqlite3
 import struct
 
-MASTER = Path("Library/Application Support/Serato/Library/master.sqlite")
+from batea import plataforma
+
+MASTER = plataforma.serato_soporte() / "master.sqlite"     # macOS: Library/Application Support/Serato/Library/master.sqlite
 LEGACY = Path("Music/_Serato_")
 SHARD = Path("_Serato_/Library/location.sqlite")
 VOLUME = "Disco de sesión"
@@ -48,7 +50,8 @@ def write(path, data):
     return path
 
 
-def legacy_library(home, volume):
+def legacy_library(home, volume, garden=None):
+    """`garden`: cómo nombra Serato el tema del disco externo en el archivo de sesión (por defecto la ruta de `volume`)."""
     serato = home / LEGACY
     bass = b"".join(record(tag, value) for tag, value in {
         "pfil": BASS, "tsng": "Bajo (versión 3)", "tart": "Dúo", "talb": "Isla",
@@ -91,7 +94,7 @@ def legacy_library(home, volume):
           + play("/" + LOAD_ONLY, START + 10, played=0, title="Solo cargado")
           + play("/" + BASS, START + 1, title="Bajo de archivo", artist="Dúo de archivo", bpm=124,
                  end=START + 29, seconds=20, deck=2, key="G#m")
-          + play(str(volume / GARDEN), START + 60, title="Jardín de archivo", end=0xFFFFFFFF,
+          + play(garden or str(volume / GARDEN), START + 60, title="Jardín de archivo", end=0xFFFFFFFF,
                  seconds=18, key="6m"))
     write(history / "Sessions/99.session",
           play("/Users/fixture/Music/Borrado.mp3", START - 600, title="Borrado", artist="Dúo"))
@@ -110,7 +113,8 @@ def database(path):
 
 
 @contextmanager
-def modern_library(home, volume):
+def modern_library(home, volume, volume_uri=None):
+    """`volume_uri`: la `database_uri` que Serato guarda para el disco externo (por defecto la de `volume`)."""
     master = home / MASTER
     with database(master.with_name("root.sqlite")) as con:
         con.executescript("""
@@ -164,7 +168,7 @@ def modern_library(home, volume):
         con.execute("INSERT INTO location VALUES (1, ''), (11, '')")
         con.executemany("INSERT INTO connection VALUES (?,?)", [
             (1, str(master.with_name("root.sqlite"))),
-            (11, (volume / SHARD).as_uri()),
+            (11, volume_uri or (volume / SHARD).as_uri()),
         ])
         con.commit()
         con.execute("PRAGMA journal_mode=WAL")

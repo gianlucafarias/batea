@@ -63,9 +63,20 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Aviso «Tu disco «X» ahora está en F:. Batea actualizó N temas.» (`GET /api/discos/aviso`, una sola vez, como aviso normal de la interfaz). En Mac nunca aparece.
 - Pruebas: `tests/test_exportaciones_windows.py` y `frontend/tests/rutas.test.mjs`. Siguen saltadas 9 pruebas (todas de Serato, bloque E).
 
+### Etapa 2, bloque E (Serato)
+- Con esto termina la etapa 2: no queda ninguna prueba saltada por «etapa 2». Las 9 de Serato (`test_serato`: 5, `test_nowplaying`: `serato3_session_file` y las 3 `serato4_*`) vuelven.
+- Las rutas de Serato son relativas a la raíz del disco y sin letra (`Music/a.mp3` en `E:` es `E:/Music/a.mp3`). La raíz de cada biblioteca es la letra de su disco:
+  la `_Serato_` de la carpeta Música (`plataforma.carpeta_musica()`, del registro `User Shell Folders\My Music`, con `%USERPROFILE%\Music` si falla) tiene como raíz el disco de esa carpeta, y la `_Serato_` de la raíz de cada disco de `plataforma.discos()` (menos los de red) tiene como raíz ese disco.
+- `_Library.volume` devuelve la letra (`D:`); el disco de la carpeta Música no se cuenta como «otro disco» en el aviso «también en el disco...».
+- Las rutas aceptan `/` y `\`, `file:///D:/x` pasa a `D:/x`, no se convierte a NFC ni a NFD, y todas salen por `discos.guardar` (una letra vieja pasa a la de hoy).
+- La librería nueva (4/5) se busca en tres carpetas (`plataforma.serato_soportes()`, la primera que exista); en macOS sigue siendo una sola.
+- Pruebas: `tests/test_serato_windows.py`; las 9 vuelven con discos simulados (`Z:` e `Y:`, inventadas, redirigidas a carpetas temporales) y en macOS se repiten con la forma de Windows forzada
+  (`SeratoSourceWindowsForzadoTests`, `NowPlayingWindowsForzadoTests`). Las pruebas de macOS no cambian de expectativa.
+- Límite conocido: los ids de las cajas incluyen la raíz de la biblioteca (`sqlite:D:\:...`), así que si el disco cambia de letra las cajas de ese disco se ven como nuevas. Los temas no (la ruta pasa por `discos.guardar`).
+
 ## Qué falta
 
-- Rutas: lo que falta de la etapa 2 es `sources/serato.py` y `nowplaying_serato.py` (bloque E; 9 pruebas saltadas).
+- Etapa 2 terminada (rutas y discos). Lo que sigue sin comprobar en un Windows real está en «Suposiciones sin comprobar».
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
 - `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
@@ -77,7 +88,16 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 ## Suposiciones sin comprobar (`A VERIFICAR`)
 
 - Nombres de proceso: `rekordbox.exe`, `Serato DJ Pro.exe`, `Serato DJ Lite.exe` y `Traktor*.exe`.
-- Carpeta de la librería nueva de Serato (4 y 5): se supone `%APPDATA%\Serato\Library\master.sqlite`. La librería vieja se busca en `%USERPROFILE%\Music\_Serato_`.
+- Carpeta de la librería nueva de Serato (4 y 5): no se pudo confirmar. Se buscan tres lugares, el primero que tenga `master.sqlite`: `%APPDATA%\Serato\Library` (la suposición de siempre, sin fuente),
+  `%LOCALAPPDATA%\Serato\Serato DJ\Library` (un mensaje de un usuario en el [foro de Serato](https://serato.com/forum/discussion/2106631), 19 de junio de 2026, sobre Serato 4.x; no oficial) y
+  `%LOCALAPPDATA%\Serato\Library` (la guía de Serato para Serato Studio lo nombra así: [support.serato.com](https://support.serato.com/hc/en-us/articles/360000999416-Backing-up-your-Serato-DJ-library-before-using-Serato-Studio); es de Studio, no de DJ Pro).
+  Siempre relativos a la carpeta personal, así que una carpeta `AppData` movida no se encontraría.
+- Librería vieja de Serato (`database V2`, cajas, historial): la carpeta `_Serato_` de la carpeta Música está confirmada por la ayuda de Serato ([`C:\Users\<usuario>\Music\_Serato_`](https://support.serato.com/hc/en-us/articles/204022904)),
+  y que Serato crea otra `_Serato_` en la raíz de cada disco externo del que se agregó música también. Las sesiones (`History\Sessions`) se buscan dentro de esa `_Serato_`, como en Mac: sin fuente propia para Windows.
+- Rutas dentro de la librería de Serato en Windows: relativas a la raíz del disco y sin letra está confirmado para las cajas ([serato-tools #55](https://github.com/bvandrc/serato-tools/issues/55): `Music/a.mp3` en `E:` es `E:\Music\a.mp3`),
+  pero esa fuente no dice qué barra se usa (se aceptan las dos). Para `location.sqlite`, `master.sqlite` (`location.path`, `connection.database_uri`) e `history_entry.portable_id` en Windows no hay fuente:
+  se supone la misma regla, `database_uri` como `file:///D:/_Serato_/Library/location.sqlite` y la raíz de `root.sqlite` igual al disco de la carpeta Música. Hace falta una biblioteca real.
+- Que el disco del sistema solo tenga `_Serato_` en la carpeta Música y no también en `C:\`: si hay una en la raíz de `C:\` también se lee.
 - Cursor en `%LOCALAPPDATA%\Programs\cursor` y la app de Claude en `%LOCALAPPDATA%\AnthropicClaude`.
 - Claude Code en `%USERPROFILE%\.local\bin\claude.exe`, `%APPDATA%\npm\claude.cmd` o en el PATH.
 - Prefijos que se ignoran en archivos abiertos de rekordbox y Traktor: `C:\Windows\`, `C:\Program Files\`, `C:\Program Files (x86)\`, `C:\ProgramData\`.

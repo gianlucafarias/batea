@@ -8,15 +8,19 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from batea import config, db, nowplaying, nowplaying_serato
+from batea import config, db, nowplaying, nowplaying_serato, plataforma, rutas
 from batea.live_base import LiveReading, PlayRef
 from tests.fixtures.serato.build import BASS, GARDEN, LOAD_ONLY, SUN, VOLUME, legacy_library, modern_library
+from tests.test_discos import CapaDeDiscos
 
 OLD_KEYS = {"rekordbox", "source", "now", "loaded", "recs", "session", "played", "open_files"}
 NEW_KEYS = {"app", "app_label", "running", "note", "enabled", "mode"}
 
 
 def abs_(p):
+    """Cómo guarda Batea un tema que Serato nombra relativo a la raíz del disco del sistema (en Windows, la raíz del disco de la carpeta temporal)."""
+    if plataforma.ES_WINDOWS:
+        return rutas.guardar(Path(tempfile.gettempdir()).anchor) + p.lstrip("/")
     return p if p.startswith("/") else "/" + p
 
 
@@ -35,10 +39,18 @@ class FakeTraktor:
 
 
 class NowPlayingTests(unittest.TestCase):
+    # `win`: la forma de Windows (disco externo simulado `Z:`). En macOS la corre `NowPlayingWindowsForzadoTests`.
+    win = sys.platform == "win32"
+
     def setUp(self):
         self.temp = Path(self.enterContext(tempfile.TemporaryDirectory())).absolute()
         self.home = self.temp / "home"
-        self.volume = self.home / "Volumes" / VOLUME
+        self.volume = self.home / "Volumes" / ("Z" if self.win else VOLUME)
+        if self.win:
+            self.enterContext(CapaDeDiscos(self.temp / "capa")).montar("Z:", "AAAA0001", carpeta=self.volume)
+        # Cómo nombra Serato (y cómo guarda Batea) el tema del disco externo, y la `database_uri` de ese disco.
+        self.garden = f"Z:/{GARDEN}" if self.win else str(self.volume / GARDEN)
+        self.volume_uri = "file:///Z:/_Serato_/Library/location.sqlite" if self.win else None
         app = self.temp / "app"
         app.mkdir()
         self.enterContext(patch.object(config, "APP_DIR", app))
@@ -55,7 +67,7 @@ class NowPlayingTests(unittest.TestCase):
             ("bass", abs_(BASS), "Bajo en vivo", "Dúo", 126, "8A"),
             ("sun", abs_(SUN), "Sol en vivo", "Sol", 121, "8A"),
             ("load", abs_(LOAD_ONLY), "Solo cargado", "Carga", 120, "9A"),
-            ("garden", str(self.volume / GARDEN), "Jardín en vivo", "Jardín", 122, "8B"),
+            ("garden", self.garden, "Jardín en vivo", "Jardín", 122, "8B"),
             ("n1", "/x/n1.mp3", "Vecino uno", "A", 121, "8A"),
             ("n2", "/x/n2.mp3", "Vecino dos", "B", 122, "9A"),
             ("n3", "/x/n3.mp3", "Vecino tres", "C", 120, "7A"),
@@ -75,9 +87,8 @@ class NowPlayingTests(unittest.TestCase):
         self.enterContext(patch.object(nowplaying_serato, "running", lambda: True))
 
     # ------------------------------------------------------------------ Serato 4/5
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_serato4_session_in_progress(self):
-        with modern_library(self.home, self.volume) as master:
+        with modern_library(self.home, self.volume, self.volume_uri) as master:
             with closing(sqlite3.connect(master)) as con:
                 con.execute("DELETE FROM history_entry WHERE id IN (3, 5)")
                 con.commit()
@@ -97,9 +108,8 @@ class NowPlayingTests(unittest.TestCase):
         self.assertTrue(rec_ids and not rec_ids & {i["bass"], i["sun"], i["load"]})
         self.assertTrue(OLD_KEYS | NEW_KEYS <= set(res))
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_serato4_nothing_open_uses_last_played(self):
-        with modern_library(self.home, self.volume) as master:
+        with modern_library(self.home, self.volume, self.volume_uri) as master:
             with closing(sqlite3.connect(master)) as con:
                 con.execute("DELETE FROM history_entry WHERE id IN (3, 4, 5)")
                 con.commit()
@@ -108,9 +118,8 @@ class NowPlayingTests(unittest.TestCase):
         self.assertEqual(res["source"], "deck")
         self.assertEqual(res["now"]["id"], self.ids["load"])
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_serato4_nothing_loaded_uses_history(self):
-        with modern_library(self.home, self.volume) as master:
+        with modern_library(self.home, self.volume, self.volume_uri) as master:
             with closing(sqlite3.connect(master)) as con:
                 con.execute("DELETE FROM history_entry WHERE id IN (2, 3, 4, 5)")
                 con.commit()
@@ -119,13 +128,12 @@ class NowPlayingTests(unittest.TestCase):
         self.assertEqual(res["source"], "historial")
         self.assertEqual(res["now"]["id"], self.ids["bass"])
 
-    @unittest.skipIf(sys.platform == "win32", "etapa 2: rutas y discos de Windows")
     def test_serato3_session_file(self):
-        legacy_library(self.home, self.volume)
+        legacy_library(self.home, self.volume, self.garden if self.win else None)
         sessions = self.home / "Music/_Serato_/History/Sessions"
         os.utime(sessions / "99.session", (1, 1))
         r = nowplaying_serato.read(self.c)
-        self.assertEqual(r.now.path, str(self.volume / GARDEN))
+        self.assertEqual(r.now.path, self.garden)
         self.assertEqual([p.title for p in r.played], ["Bajo de archivo", "Sol de archivo", "Jardín de archivo"])
         self.assertEqual(len(r.loaded), 3)
         nowplaying_serato.reset()
@@ -135,14 +143,14 @@ class NowPlayingTests(unittest.TestCase):
         self.assertEqual(res["played"], 2 + 1)
 
     def test_serato_truncated_session_tolerated(self):
-        legacy_library(self.home, self.volume)
+        legacy_library(self.home, self.volume, self.garden if self.win else None)
         f = self.home / "Music/_Serato_/History/Sessions/42.session"
         f.write_bytes(f.read_bytes() + b"oent\x00\x00\x10")
         os.utime(self.home / "Music/_Serato_/History/Sessions/99.session", (1, 1))
-        self.assertEqual(nowplaying_serato.read(self.c).now.path, str(self.volume / GARDEN))
+        self.assertEqual(nowplaying_serato.read(self.c).now.path, self.garden)
 
     def test_serato_copy_is_rate_limited_and_stale_ignored(self):
-        legacy_library(self.home, self.volume)
+        legacy_library(self.home, self.volume, self.garden if self.win else None)
         os.utime(self.home / "Music/_Serato_/History/Sessions/99.session", (1, 1))
         with patch.object(nowplaying_serato, "_compute", wraps=nowplaying_serato._compute) as comp:
             nowplaying_serato.read(self.c)
@@ -215,6 +223,11 @@ class NowPlayingTests(unittest.TestCase):
                 patch.object(nowplaying_serato, "running", lambda: False):
             self.assertEqual({k: v for k, v in nowplaying.state(self.c, 5).items() if k in OLD_KEYS},
                              {"rekordbox": False, "now": None, "loaded": [], "recs": [], "source": None})
+
+
+class NowPlayingWindowsForzadoTests(NowPlayingTests):
+    """Las mismas pruebas con la forma de Windows (disco simulado `Z:`), para que macOS también las corra."""
+    win = True
 
 
 if __name__ == "__main__":
