@@ -60,6 +60,43 @@ jobs:
           BATEA_RB_DIR: ${{ runner.temp }}/batea-rb
         run: python -m pytest -q tests/test_audio_export.py
 
+  # Mide qué formatos reproduce Edge (el motor de WebView2) y cuánto desfasa cada decodificador en los MP3.
+  # Es independiente de las pruebas: si falla, no tapa su resultado. No cambia nada de la app (docs/windows-etapa3.md, paso 1).
+  audio-windows:
+    name: Audio en Edge (formatos y desfases de MP3)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar herramientas de medición (solo en este job)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.5.4 soundfile==0.14.0 playwright==1.66.0 imageio-ffmpeg==0.8.2
+          ls "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+
+      - name: Medir formatos y desfases
+        shell: bash
+        run: python scripts/windows/audio_windows.py --salida resultados-audio
+
+      - name: Resumen del job
+        if: always()
+        shell: bash
+        run: |
+          if [ -f resultados-audio/resumen.md ]; then cat resultados-audio/resumen.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-windows-${{ github.run_id }}
+          path: resultados-audio
+          retention-days: 30
+
   tests-mac:
     name: Backend en Mac (Python 3.12)
     runs-on: macos-15
