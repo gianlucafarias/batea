@@ -87,12 +87,37 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Confirmado en CI (corrida 50081732057, Edge 159.0.4402.55, Windows Server 2025): por la ruta real del backend, el AIFF de 16 y el de 24 bit llegan como WAV con las mismas muestras, `Range` exacto,
   y Edge los carga en `<audio>`, suena, salta a los 2 s y sigue, y `decodeAudioData` entrega 132300 muestras con la ráfaga en la misma muestra que el original. La conversión de un archivo de 3 s tarda menos de 0,1 s.
 
+### Etapa 3, paso 3 (grilla y línea de tiempo de los MP3)
+- En Windows la línea de tiempo de Batea es la de Edge/WebView2. Medido en Edge real (159), `decodeAudioData` deja el MP3 en la misma muestra que FFmpeg en las 18 variantes (44,1 y 48 kHz): ver «Medidas del paso 1» en `docs/windows-etapa3.md`.
+  `timeline.py` conserva sin cambios las constantes y resultados de Mac y suma la tabla de Windows, elegida en cada llamada con `plataforma.ES_WINDOWS` (`_trim_windows`, `mp3_offset_ms`, `offset_version`). Las funciones públicas mantienen su firma.
+- Tabla de Windows. Recorte de lo que decodifica el backend (libsndfile, `decoder="librosa"`) para llevarlo a la línea de Edge, en muestras nativas (negativo = agregar ceros al principio; `analysis._load` lo hace con `timeline.recortar`):
+
+  | Clase de MP3 | Recorte | `rb_offset_ms` (rekordbox − Batea) |
+  |---|---|---|
+  | sin cuadro Xing/Info | 0 | 0 |
+  | Info sin encoder | −529 | 1152 muestras (26,1 ms a 44,1 kHz) |
+  | Info `LAME` | 0 | 1152 + retardo + 529 (51,2 ms con retardo 576) |
+  | Info `Lame` (minúscula) | −1105 (retardo 576 + 529) | 1152 |
+  | `Lavc`, `Lavf` (Info o Xing) | 0 | 1152 |
+  | VBRI | **+1152** (A VERIFICAR) | 1152 |
+
+  Fórmula del recorte: `(529 si no hay cuadro) − _decoder_lag(h) (+1152 si es VBRI)`. Con Essentia (que no existe en Windows) el recorte sería 0: ya está en la línea de Edge. El `rb_offset_ms` de Windows es la definición 1 (la de antes de AudioToolbox): rekordbox no descarta nada y Edge descarta lo mismo que FFmpeg, así que no lleva el término `_decoder_lag`. FLAC, WAV, AIFF y AAC: 0 en todo.
+- Cómo se usan estos números: el `rb_offset_ms` es el desfase entre la grilla, los cues y el waveform de rekordbox y los de Batea (`to_batea_s`/`to_rekordbox_s`, `cues.effective`, XML de rekordbox, `anlz.shift_curves`); el recorte alinea el audio que analiza el backend con el que suena en la app. Los dos usan la misma tabla.
+- Versión del desfase: Windows guarda `rb_offset_ver` = 102 (`OFFSET_VERSION_WINDOWS`) y Mac sigue en 2, así que una base copiada de una plataforma a la otra recalcula los desfases en vez de creérselos. `ANALYSIS_VERSION` no se tocó.
+- Pruebas: `tests/test_timeline.py` sin cambios de expectativa (solo fuerza el modo Mac con `ES_WINDOWS=False` para que valga también en el runner de Windows) y `tests/test_timeline_windows.py` (una cabecera sintética por clase, el relleno con ceros de `analysis._load`, la versión propia y la migración).
+- CI: `scripts/windows/grilla_windows.py` (job `audio-windows`) decodifica cada MP3 con soundfile, aplica el recorte real de Batea y compara dónde cae la ráfaga con lo que midió Edge: la diferencia es 0 muestras. Resultado (corrida 50084356833, Edge 159, libsndfile 1.2.2, 44,1 y 48 kHz): diferencia 0 muestras en las 9 clases, VBRI incluido; la ráfaga cae en +1105 (sin cuadro, Info sin encoder, `Lame`, VBRI) o en 0 (`LAME`, `Lavc`, `Lavf`), igual que en Edge.
+- **Falta el PC real** (`A VERIFICAR`):
+  - Que **rekordbox de Windows** descarte lo mismo que el de Mac: los `rb_offset_ms` salen de medidas en rekordbox para Mac. Prueba: exportar un XML con cues en 3 MP3 (`LAME`, sin tag, `Lavf`), importarlo y ver si el cue cae sobre el bombo.
+  - La **latencia de salida** (WASAPI): el cabezal descuenta `AudioContext.outputLatency` (`bufferPlayer.ts`), que hoy está ajustado a CoreAudio. Prueba de oído con un bombo claro.
+  - El archivo **VBRI** de la medición es sintético: el +1152 sale de él. Conviene confirmarlo con un MP3 de Fraunhofer real.
+  - La versión de WebView2 del PC (el runner usa Edge 159).
+
 ## Qué falta
 
 - Etapa 2 terminada (rutas y discos). Lo que sigue sin comprobar en un Windows real está en «Suposiciones sin comprobar».
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - `.m4a` ALAC en Windows: no suena ni se analiza (decisión del usuario; ver «Etapa 3, paso 2»). AAC en `.m4a` sí suena.
-- `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
+- `timeline.py`: en Windows ya hay una tabla medida contra Edge (ver «Etapa 3, paso 3»); falta comprobar rekordbox de Windows y la latencia de salida en un PC real.
 - Instalador, firma del código y actualizador propios (hoy el actualizador está apagado en Windows).
 - Ícono en la bandeja del sistema (equivale a la barra de menús).
 - Textos de la interfaz que nombran Finder, Mac, Aplicaciones, `.dmg`, etc.
