@@ -296,7 +296,7 @@ class SeratoSourceTests(unittest.TestCase):
         self.assertIn("Sol de archivo", [p.title for p in dump.sessions[1].plays])
 
     def test_registry_sync_imports_tracks_crates_sessions_and_transitions(self):
-        legacy_library(self.home, self.volume)
+        self.libreria_vieja()
         app = self.temp / "Batea"
         # Un proceso limpio lee BATEA_HOME antes de importar config.
         run = subprocess.check_output([sys.executable, "-c", textwrap.dedent("""
