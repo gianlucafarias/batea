@@ -147,7 +147,9 @@ def cmd_servidor(a) -> None:
     (datos / "rb").mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "BATEA_HOME": str(datos), "BATEA_RB_DIR": str(datos / "rb"), "BATEA_PORT": str(a.puerto)}
     exe = DESTINO / "Batea.exe"
-    p = subprocess.Popen([str(exe), "--server"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Sin tocar la salida estándar: un exe sin consola (--windowed) abierto con doble clic no tiene ninguna, y entonces escribe a Batea.log.
+    # (Con DEVNULL el exe recibe «NUL», que Windows da por una terminal, y no escribe el registro.)
+    p = subprocess.Popen([str(exe), "--server"], env=env)
     base = f"http://127.0.0.1:{a.puerto}"
     try:
         estado = json.loads(esperar_http(base + "/api/status", 120, p))
@@ -238,6 +240,7 @@ def cmd_desinstalar(a) -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")      # Windows usa cp1252 y no tiene ✗
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for nombre, f, args in (("abierta", cmd_abierta, ["--instalador"]), ("instalar", cmd_instalar, ["--instalador"]),
