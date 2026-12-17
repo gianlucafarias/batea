@@ -25,9 +25,16 @@ del tema; 2-3 archivos por clase; `lag` = lo que Essentia llega más tarde que A
 Por eso `rb_offset_ms` nuevo = offset viejo + lag: un MP3 sin tag pasa de 0 a +12,0 ms; LAME sigue en 51,2; "Lame" pasa de 26,1 a 51,2.
 
 Punto único de conversión: `to_batea_s` / `to_rekordbox_s` (y `offset_ms` para leerlo, con caché en `tracks.rb_offset_ms`, calculado
-sobre el archivo que de verdad suena: `api_helpers.real_path`). Si cambia la definición, sube OFFSET_VERSION (db.init vacía el caché).
+sobre el archivo que de verdad suena: `api_helpers.real_path`). Si cambia la definición, sube OFFSET_VERSION (o OFFSET_VERSION_WINDOWS; db.init recalcula el caché).
 Lo usan: cues.effective / xml_tempo / pqtz_segments / track_payload (rekordbox → Batea y de vuelta en el XML), setplan.track_grid,
 anlz.shift_curves (waveform y wave2 de rekordbox).
+
+WINDOWS: la línea de Batea es la de Edge/WebView2, que decodifica con FFmpeg igual que Essentia (medido en Edge real, 18 variantes de
+MP3 a 44,1 y 48 kHz, 0 muestras de diferencia con FFmpeg: docs/windows-etapa3.md, «Medidas del paso 1»). Por eso en Windows vale el
+offset «viejo» (definición 1: rekordbox contra FFmpeg, sin el término `_decoder_lag`) y el backend, que decodifica con libsndfile
+(`decoder="librosa"`), recorta `(529 si no hay cuadro Xing/Info) - _decoder_lag(h)` (+1152 en VBRI, que libsndfile no descarta).
+Ese recorte puede ser negativo (agregar ceros al principio). Se elige por llamada con `plataforma.ES_WINDOWS`; en Mac no cambia nada.
+rekordbox de Windows y la latencia de salida solo se pueden ver en un PC real (A VERIFICAR, docs/windows.md).
 """
 from __future__ import annotations
 
@@ -35,10 +42,14 @@ import sqlite3
 import struct
 from pathlib import Path
 
+from . import plataforma
+
 _RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}   # versión MPEG → tasas
 
 
 OFFSET_VERSION = 2     # 1: contra el decodificador del backend; 2: contra AudioToolbox (WebKit)
+OFFSET_VERSION_WINDOWS = 102   # contra Edge/WebView2 (= FFmpeg, la definición 1); distinto de Mac para que una base copiada se recalcule
+_VBRI_FRAME = 1152     # cuadro VBRI que libsndfile (mpg123) decodifica como silencio y FFmpeg/Edge descartan (A VERIFICAR: archivo sintético)
 _AT = 529              # retardo del decodificador que AudioToolbox descarta y ffmpeg/Essentia no (sin tag LAME)
 
 
@@ -86,6 +97,29 @@ def _decoder_lag(h: tuple[int, int, str, str, int]) -> int:
     return _AT
 
 
+def offset_version() -> int:
+    """Definición de rb_offset_ms de esta plataforma (la guarda `tracks.rb_offset_ver` y `meta.rb_offset_ver`)."""
+    return OFFSET_VERSION_WINDOWS if plataforma.ES_WINDOWS else OFFSET_VERSION
+
+
+def _trim_windows(h: tuple[int, int, str, str, int], decoder: str) -> int:
+    """Muestras nativas que hay que sacar (negativo: agregar ceros) del principio de lo que decodifica el backend en Windows
+    para llevarlo a la línea de Edge. Essentia/FFmpeg ya está en esa línea; libsndfile (mpg123) no (medido contra Edge)."""
+    if decoder != "librosa":
+        return 0
+    kind = h[2]
+    return (_AT if kind == "" else 0) - _decoder_lag(h) + (_VBRI_FRAME if kind == "vbri" else 0)
+
+
+def recortar(audio, n: int):
+    """Saca `n` muestras del principio o, si `n` es negativo, agrega `-n` ceros. Es lo que `analysis._load` hace con el recorte."""
+    if n >= 0:
+        return audio[n:]
+    import numpy as np
+
+    return np.concatenate([np.zeros(-n, dtype=audio.dtype), audio])
+
+
 def mp3_lag_ms(head: bytes) -> float:
     """Cuánto más tarde llega el audio del backend (Essentia) que el de AudioToolbox, en ms, para el MP3 con esos primeros bytes."""
     h = _mp3_header(head)
@@ -94,8 +128,9 @@ def mp3_lag_ms(head: bytes) -> float:
 
 def decode_trim_samples(path: str, sr_out: int = 44100, decoder: str = "essentia") -> int:
     """Muestras (a `sr_out`) que hay que sacar del principio de lo que decodifica el backend para que quede en la línea de
-    AudioToolbox. Solo MP3; lo demás es 0. `decoder`: "essentia" o "librosa" (soundfile/mpg123: coincide con AudioToolbox
-    salvo en los MP3 sin ningún cuadro Xing/Info, donde también llega 529 muestras tarde)."""
+    AudioToolbox (en Windows, en la de Edge; ahí puede ser negativo: agregar ceros, ver `recortar`). Solo MP3; lo demás es 0.
+    `decoder`: "essentia" o "librosa" (soundfile/mpg123: coincide con AudioToolbox salvo en los MP3 sin ningún cuadro Xing/Info,
+    donde también llega 529 muestras tarde)."""
     p = Path(path)
     if p.suffix.lower() != ".mp3":
         return 0
@@ -105,12 +140,15 @@ def decode_trim_samples(path: str, sr_out: int = 44100, decoder: str = "essentia
         return 0
     if not h:
         return 0
-    lag = _decoder_lag(h) if decoder == "essentia" else (_AT if h[2] == "" else 0)
+    if plataforma.ES_WINDOWS:
+        lag = _trim_windows(h, decoder)
+    else:
+        lag = _decoder_lag(h) if decoder == "essentia" else (_AT if h[2] == "" else 0)
     return int(round(lag * sr_out / h[0]))
 
 
 def mp3_offset_ms(head: bytes) -> float:
-    """rb_offset_ms de un MP3 (línea de AudioToolbox), mirando solo los primeros bytes del archivo (ID3 + primer cuadro)."""
+    """rb_offset_ms de un MP3 (línea de AudioToolbox; en Windows, la de Edge), mirando solo los primeros bytes del archivo (ID3 + primer cuadro)."""
     h = _mp3_header(head)
     if not h:
         return 0.0
@@ -118,6 +156,8 @@ def mp3_offset_ms(head: bytes) -> float:
     samples = frame if kind in ("xing", "vbri") else 0          # rekordbox no descarta el cuadro; el backend sí
     if enc == "LAME":
         samples += delay + _AT                                   # ffmpeg además descarta el retardo del encoder y el del decodificador
+    if plataforma.ES_WINDOWS:
+        return samples / sr * 1000                               # Edge = FFmpeg: la definición 1, sin el término del decodificador
     return (samples + _decoder_lag(h)) / sr * 1000
 
 
@@ -156,20 +196,20 @@ def _drop_rb_wave2(c: sqlite3.Connection, tid: int) -> None:
 def offset_ms(c: sqlite3.Connection, tid: int) -> float | None:
     """rb_offset_ms del tema (cacheado). None = todavía no se puede saber (archivo desconectado): los llamadores usan 0.
     Se calcula sobre el archivo que de verdad suena (la ruta guardada o, si no está, la copia que encontró la búsqueda).
-    Un valor guardado con otra definición (rb_offset_ver distinto de OFFSET_VERSION) se recalcula en cuanto el archivo está
+    Un valor guardado con otra definición (rb_offset_ver distinto de offset_version()) se recalcula en cuanto el archivo está
     disponible; mientras tanto se devuelve ese valor (la mejor estimación que dejó la migración)."""
     from .api_helpers import real_path
 
     r = c.execute("SELECT rb_offset_ms, rb_offset_ver FROM tracks WHERE id=?", (tid,)).fetchone()
     if not r:
         return 0.0
-    if r[0] is not None and r[1] == OFFSET_VERSION:
+    if r[0] is not None and r[1] == offset_version():
         return float(r[0])
     path = real_path(c, tid)
     off = compute_offset_ms(path) if path else None
     if off is None:
         return None if r[0] is None else float(r[0])
-    c.execute("UPDATE tracks SET rb_offset_ms=?, rb_offset_ver=? WHERE id=?", (off, OFFSET_VERSION, tid))
+    c.execute("UPDATE tracks SET rb_offset_ms=?, rb_offset_ver=? WHERE id=?", (off, offset_version(), tid))
     if r[0] is not None and abs(off - r[0]) > 1e-9:
         _drop_rb_wave2(c, tid)
     return off
@@ -177,13 +217,13 @@ def offset_ms(c: sqlite3.Connection, tid: int) -> float | None:
 
 def migrate_offsets(c: sqlite3.Connection) -> int:
     """Pasa los rb_offset_ms guardados con la definición vieja (contra el decodificador del backend) a la de AudioToolbox.
-    Con el archivo a mano se recalcula y se marca con OFFSET_VERSION; sin él (disco desconectado) se deja la mejor estimación
+    Con el archivo a mano se recalcula y se marca con offset_version(); sin él (disco desconectado) se deja la mejor estimación
     (un MP3 que tenía 0 era uno sin ningún cuadro Xing/Info: +529 muestras; lo demás, el valor viejo) SIN marcar, y `offset_ms`
     lo recalcula cuando el archivo aparezca. Devuelve cuántos valores cambió."""
     n = 0
     for tid, off, path, ver in list(c.execute(
             "SELECT id, rb_offset_ms, path, rb_offset_ver FROM tracks WHERE rb_offset_ms IS NOT NULL")):
-        if ver == OFFSET_VERSION:
+        if ver == offset_version():
             continue
         new = None
         try:
@@ -194,8 +234,9 @@ def migrate_offsets(c: sqlite3.Connection) -> int:
             new = None
         fresh = new is not None
         if new is None:
-            new = _AT / 44100 * 1000 if off == 0.0 and str(path or "").lower().endswith(".mp3") else off
-        c.execute("UPDATE tracks SET rb_offset_ms=?, rb_offset_ver=? WHERE id=?", (new, OFFSET_VERSION if fresh else None, tid))
+            mac_viejo = not plataforma.ES_WINDOWS and off == 0.0 and str(path or "").lower().endswith(".mp3")   # solo la migración 1→2 de Mac
+            new = _AT / 44100 * 1000 if mac_viejo else off
+        c.execute("UPDATE tracks SET rb_offset_ms=?, rb_offset_ver=? WHERE id=?", (new, offset_version() if fresh else None, tid))
         if abs(new - off) > 1e-9:
             n += 1
             _drop_rb_wave2(c, tid)

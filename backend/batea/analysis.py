@@ -354,7 +354,8 @@ def _load(path: str) -> tuple[np.ndarray, np.ndarray | None]:
     """(audio a 22050 Hz para curvas y grilla, audio a 44100 Hz para Essentia o None).
 
     Los dos arrancan donde arranca el audio que reproduce WebKit (AudioToolbox), no donde el decodificador del backend: se saca del
-    principio lo que `timeline.decode_trim_samples` mide por archivo (MP3 sin cuadro Xing/Info: 529 muestras, 12 ms). Así toda la
+    principio lo que `timeline.decode_trim_samples` mide por archivo (MP3 sin cuadro Xing/Info: 529 muestras, 12 ms; en Windows el recorte
+    puede ser negativo y se agregan ceros, ver `timeline.recortar`). Así toda la
     línea de tiempo derivada (grilla, waveform, wave2, intro/outro) coincide con lo que se ve y se oye en la app."""
     import librosa
 
@@ -369,14 +370,14 @@ def _load(path: str) -> tuple[np.ndarray, np.ndarray | None]:
 
         a44 = es.MonoLoader(filename=path, sampleRate=44100)()
         if len(a44):
-            a44 = a44[timeline.decode_trim_samples(path, 44100, "essentia"):]
+            a44 = timeline.recortar(a44, timeline.decode_trim_samples(path, 44100, "essentia"))
             return librosa.resample(a44, orig_sr=44100, target_sr=SR, res_type="soxr_hq"), a44
     except ImportError:
         pass
     except Exception:  # noqa: BLE001  (formato que Essentia no lee: probamos con librosa)
         pass
     y, _ = librosa.load(path, sr=SR, mono=True)
-    return y[timeline.decode_trim_samples(path, SR, "librosa"):], None
+    return timeline.recortar(y, timeline.decode_trim_samples(path, SR, "librosa")), None
 
 
 def analyze_file(path: str) -> dict:

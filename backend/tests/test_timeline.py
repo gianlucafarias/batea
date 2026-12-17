@@ -6,9 +6,21 @@ from pathlib import Path
 
 import numpy as np
 
-from batea import anlz, cues, export_rekordbox, timeline
+from unittest import mock
+
+from batea import anlz, cues, export_rekordbox, plataforma, timeline
 from tests.test_cues import RB_XML
 from tests.test_export import add_crate, add_track, make_db
+
+_mac = mock.patch.object(plataforma, "ES_WINDOWS", False)
+
+
+def setUpModule():          # estas pruebas son de la línea de AudioToolbox (Mac): en el runner de Windows también valen esos números
+    _mac.start()
+
+
+def tearDownModule():
+    _mac.stop()
 
 
 def mp3_head(encoder: bytes | None, delay: int = 576, *, info: bool = True, id3: int = 0, mono: bool = False, rate: int = 0, mpeg2: bool = False) -> bytes:

@@ -383,12 +383,12 @@ def init() -> None:
         if get_meta(c, "quality_rules") != str(SCORE_VERSION):
             rescore_all(c)
             set_meta(c, "quality_rules", str(SCORE_VERSION))
-        # rb_offset_ms guardado con otra definición (timeline.OFFSET_VERSION): se pasa a la actual
+        # rb_offset_ms guardado con otra definición (timeline.offset_version()): se pasa a la actual
         from . import timeline
 
-        if get_meta(c, "rb_offset_ver") != str(timeline.OFFSET_VERSION):
+        if get_meta(c, "rb_offset_ver") != str(timeline.offset_version()):
             timeline.migrate_offsets(c)
-            set_meta(c, "rb_offset_ver", str(timeline.OFFSET_VERSION))
+            set_meta(c, "rb_offset_ver", str(timeline.offset_version()))
         if get_meta(c, "hotkeys_seeded") is None:
             for name, key in DEFAULT_HOTKEYS.items():
                 c.execute("UPDATE tags SET hotkey=? WHERE name=? AND source='user' AND hotkey IS NULL", (key, name))

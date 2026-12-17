@@ -62,7 +62,8 @@ jobs:
 
   # Mide qué formatos reproduce Edge (el motor de WebView2) y cuánto desfasa cada decodificador en los MP3.
   # Es independiente de las pruebas: si falla, no tapa su resultado (docs/windows-etapa3.md, pasos 1 y 2).
-  # Además levanta el backend real contra una base temporal con dos AIFF y comprueba que Edge los reproduce por /api/tracks/{id}/audio.
+  # Además levanta el backend real contra una base temporal con dos AIFF y comprueba que Edge los reproduce por /api/tracks/{id}/audio,
+  # y comprueba que el recorte de MP3 de timeline.py deja el audio de libsndfile en la misma muestra que Edge (paso 3).
   audio-windows:
     name: Audio en Edge (formatos, desfases de MP3 y AIFF por el backend)
     runs-on: windows-latest
@@ -95,11 +96,16 @@ jobs:
         shell: bash
         run: python scripts/windows/aiff_backend_windows.py --salida resultados-audio
 
+      - name: El recorte de MP3 de Batea cae donde cae Edge
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python scripts/windows/grilla_windows.py --salida resultados-audio
+
       - name: Resumen del job
         if: always()
         shell: bash
         run: |
-          for f in resumen.md aiff-backend.md; do
+          for f in resumen.md aiff-backend.md grilla.md; do
             if [ -f "resultados-audio/$f" ]; then cat "resultados-audio/$f" >> "$GITHUB_STEP_SUMMARY"; fi
           done
 
