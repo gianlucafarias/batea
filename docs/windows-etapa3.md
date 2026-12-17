@@ -303,6 +303,60 @@ Cosas que **solo** se ven en el PC y no se pueden simular: rekordbox, Traktor y 
 
 ---
 
+## Medidas del paso 1 (CI)
+
+Corrida 50078727593 de «Pruebas en Windows» (rama `windows-ci`, job `audio-windows`, artefacto `audio-windows-50078727593`; el log y las tablas completas están en el resumen del job). Script: `scripts/windows/audio_windows.py`. No cambia nada de la app.
+
+Entorno: Windows Server 2025 (`windows-latest`), **Microsoft Edge 159.0.4402.55** real (headless, Playwright 1.66.0 con `channel="msedge"`), FFmpeg 9.0.2 (el de `imageio-ffmpeg` 0.8.2, build `essentials` de gyan.dev), libsndfile 1.2.2 (el de `soundfile` 0.14.0). Las herramientas de pip van fijadas en el workflow; Edge es el que trae el runner. Cada archivo dura 3 s y tiene una ráfaga de ruido de 5 ms que empieza en la muestra 1,000 s exacta (44100 u 48000). El desfase es la posición de la ráfaga decodificada menos la original, por correlación (a la muestra); positivo = más tarde. ALAC y M4A sin pérdida **no se probaron**: el usuario decidió que no tienen soporte en Windows.
+
+### Formatos en Edge
+
+| Formato | `canPlayType` | `<audio>` carga y suena | `decodeAudioData` (`AudioContext` y `OfflineAudioContext`) | Muestras decodificadas (original 132300) |
+|---|---|---|---|---|
+| WAV 16 bit, 24 bit y float 32 | `maybe` | sí | sí | 132300 |
+| **AIFF 16 y 24 bit** | `''` | **no** (`NotSupportedError: no supported source`) | **no** | — |
+| FLAC | `probably` | sí | sí | 132300 |
+| OGG Vorbis | `maybe` | sí | sí | 132172 (−128: recorte del final de Vorbis; el inicio no se mueve) |
+| AAC en `.m4a` | `maybe` | sí | sí | 132300 |
+| MP3 (las 18 variantes de abajo) | `probably` | sí | sí | 132300 si traen cuadro con tag de encoder; 133632 (44,1 kHz) o 145152 (48 kHz) si no |
+
+Confirma 1.2: solo AIFF falla. «Suena» quiere decir que `currentTime` pasó de 0,3 s con el elemento silenciado y sin placa de sonido (la corrida es headless). `decodeAudioData` anda también sobre un `AudioContext` real sin dispositivo.
+
+### Desfases de los MP3
+
+Los números son los mismos a 44,1 y 48 kHz (en muestras nativas). Ms: ×1000/44100 (44,1 kHz) o ×1000/48000.
+
+| Clase (cómo se armó) | FFmpeg | libsndfile | **Edge** | Edge − FFmpeg | recorte libsndfile→Edge | `_decoder_lag` (Mac) |
+|---|---|---|---|---|---|---|
+| Sin cuadro Xing/Info (LAME vía FFmpeg, `-write_xing 0`) | +1105 | +1105 | **+1105** | 0 | 0 | 529 |
+| Info sin encoder (campo de encoder en cero) | +1105 | +576 | **+1105** | 0 | −529 | 529 |
+| Info `LAME` (libsndfile/LAME 3.100, retardo 576) | 0 | 0 | **0** | 0 | 0 | 0 |
+| Info `Lame` en minúscula (mismo archivo con el tag cambiado) | +1105 | 0 | **+1105** | 0 | −1105 | 1105 |
+| Info `Lavc` (CBR 192 que escribe FFmpeg) | 0 | 0 | **0** | 0 | 0 | 0 |
+| Info `Lavf` (el mismo con el tag cambiado) | 0 | 0 | **0** | 0 | 0 | 0 |
+| Xing `Lavc` (VBR q2 que escribe FFmpeg) | 0 | 0 | **0** | 0 | 0 | 0 |
+| VBRI (**sintético**, armado a mano) | +1105 | +2257 | **+1105** | 0 | +1152 | 0 |
+
+«Recorte libsndfile→Edge» = muestras que hay que sacar del principio de lo que decodifica libsndfile (el decodificador del backend en Windows) para llevarlo a la línea de Edge; negativo = agregar ceros al principio.
+
+En ms (44,1 kHz): +1105 = 25,06 ms; +576 = 13,06 ms; −529 = −12,00 ms; −1105 = −25,06 ms; +1152 = 26,12 ms. A 48 kHz: 23,02; 12,00; −11,02; −23,02; 24,00 ms. El cruce del 50 % del pico da lo mismo con unas pocas muestras de ruido (+4 a +6).
+
+### Qué dicen
+
+- **La hipótesis de 2.2 se confirma: en este Edge, `decodeAudioData` ubica el audio exactamente donde lo ubica FFmpeg** (Edge − FFmpeg = 0 muestras en las 18 variantes, a 44,1 y 48 kHz). La línea de Chromium es la de Essentia, `X(h) = _decoder_lag(h)`, y en Windows valen los números «viejos» de `OFFSET_VERSION` 1 para `rb_offset_ms`. Falta ver rekordbox de Windows (2.3).
+- **El recorte de libsndfile coincide con la fórmula del plan** `(529 si no hay cuadro, 0 si hay) − _decoder_lag(h)` en todas las clases reales: 0 (sin cuadro), −529 (Info sin encoder), 0 (`LAME`, `Lavc`, `Lavf`) y −1105 (`Lame` en minúscula, ceros al principio). El recorte negativo hace falta, como se preveía.
+- **La excepción es VBRI**: la fórmula da 0 y se midió +1152. libsndfile (mpg123) no descarta el cuadro VBRI y lo decodifica como un cuadro de silencio; FFmpeg y Edge sí lo descartan. Hay que sumar 1152 al recorte de VBRI en la tabla de Windows. Cuidado: el archivo VBRI es sintético (cuadro con el tag `VBRI` en el byte 36, sin TOC); el comportamiento de FFmpeg y de libsndfile es coherente con uno real, pero conviene confirmarlo con un MP3 de Fraunhofer si aparece uno en la librería.
+- **Los 529 de más del decodificador no aparecen en libsndfile** cuando no hay cuadro (libsndfile también llega +1105): por eso el recorte de «sin cuadro» da 0 y no −529.
+- Lo demás (WAV, FLAC, OGG, AAC `.m4a`) queda en 0 muestras en Edge, FFmpeg y libsndfile (libsndfile no lee `.m4a`). No hace falta ningún ajuste de línea de tiempo para esos formatos.
+- Tenerlo en cuenta: el tag `Lavc` de FFmpeg 9 deja un MP3 sin desfase (0), igual que `LAME`; los archivos de las bibliotecas reales pueden venir de otras versiones del encoder.
+
+### Limitaciones de la medición
+
+- Es Edge del runner (159), no el WebView2 Runtime del PC del usuario; comparten motor, pero las versiones pueden diferir.
+- El «FFmpeg» es el `ffmpeg` de línea de comandos de `imageio-ffmpeg`, no el que trae Essentia en Mac. El `lag Mac` de la tabla sale del código de `timeline.py` (medido en Mac), no se volvió a medir acá.
+- Sin placa de sonido: no se mide latencia de salida (WASAPI), solo decodificación y el avance del `<audio>`.
+- Un solo encoder LAME «real» (el de libsndfile); las clases `Lame` y `Lavf` son el mismo archivo con el tag cambiado a mano, y la VBRI es sintética.
+
 ## Preguntas para el usuario
 
 1. **¿Tenés archivos `.m4a` (sobre todo ALAC / Apple Lossless) en tu librería, o solo MP3, WAV, AIFF y FLAC?** Si los hay, hay que agregar un decodificador (PyAV, +30 MB) para que suenen y se analicen en Windows; si no, se queda afuera por ahora.
