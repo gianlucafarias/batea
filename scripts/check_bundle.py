@@ -6,6 +6,7 @@ make_dist.sh corre esto después de PyInstaller y no genera el instalador si fal
 
     python scripts/check_bundle.py build/arm64/dist/Batea.app        # con el Python del entorno de build (trae PyInstaller)
     python scripts/check_bundle.py /Volumes/Batea/Batea.app          # también sirve para revisar un .dmg ya publicado
+    python scripts/check_bundle.py build/windows/carpeta/Batea       # Windows: la carpeta con Batea.exe, o el propio Batea.exe
 """
 from __future__ import annotations
 
@@ -26,10 +27,19 @@ def source_modules() -> set[str]:
     return mods
 
 
+def executable(app: Path) -> Path:
+    """El ejecutable de PyInstaller: el de la .app de macOS, o en Windows el Batea.exe (o la carpeta que lo tiene)."""
+    if app.suffix.lower() == ".exe":
+        return app
+    if (app / "Batea.exe").is_file():
+        return app / "Batea.exe"
+    return app / "Contents" / "MacOS" / "Batea"
+
+
 def bundled_modules(app: Path) -> set[str]:
     from PyInstaller.archive.readers import CArchiveReader
 
-    exe = app / "Contents" / "MacOS" / "Batea"
+    exe = executable(app)
     arch = CArchiveReader(str(exe))
     pyz = [n for n in arch.toc if n.endswith(".pyz")]
     if not pyz:
@@ -51,7 +61,8 @@ def main() -> int:
         print(f"✗ A la app le faltan {len(missing)} módulo(s) de backend/batea:")
         for m in missing:
             print(f"   - {m}")
-        print("  Suelen ser módulos que se cargan con importlib. Revisá --collect-submodules / --hidden-import en make_dist.sh.")
+        script = "make_windows.sh" if executable(app).suffix.lower() == ".exe" else "make_dist.sh"
+        print(f"  Suelen ser módulos que se cargan con importlib. Revisá --collect-submodules / --hidden-import en {script}.")
         return 1
     print(f"   los {len(want)} módulos de backend/batea están dentro de la app")
     return 0

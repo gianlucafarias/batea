@@ -59,8 +59,8 @@ def _mensaje(texto: str, flags: int) -> int:
     return u.MessageBoxW(None, texto, TITULO, flags)
 
 
-def webview2_instalado() -> bool:
-    """El runtime de WebView2 figura en el registro con una versión distinta de vacío y de 0.0.0.0."""
+def webview2_version() -> str | None:
+    """La versión del runtime de WebView2 (valor `pv` del registro, distinta de vacío y de 0.0.0.0), o None si no está."""
     import winreg
 
     for raiz, ruta in _WEBVIEW2_REGISTRO:
@@ -70,8 +70,13 @@ def webview2_instalado() -> bool:
         except OSError:
             continue
         if version and version != "0.0.0.0":
-            return True
-    return False
+            return version
+    return None
+
+
+def webview2_instalado() -> bool:
+    """El runtime de WebView2 figura en el registro."""
+    return webview2_version() is not None
 
 
 def ya_abierta() -> bool:

@@ -1,0 +1,138 @@
+# Arma Batea para Windows como VERSIÓN DE PRUEBA: el instalador (.exe de Inno Setup, sin firma, por usuario) y la carpeta Batea\.
+# No crea releases ni tags, no toca update.json, la landing ni batea-web, no usa secretos y no depende de release.yml.
+# El único destino es un artefacto de la corrida (actions/upload-artifact, 14 días): para bajarlo hay que iniciar sesión en GitHub con acceso al repositorio.
+#
+# Se lanza al subir a la rama «windows-ci» solo si el mensaje del último commit contiene «[build-windows]» (para no gastar
+# 20 minutos en cada push), o a mano. Se dispara con push y no solo a mano porque un workflow_dispatch aparece en Actions
+# únicamente si el archivo está en la rama por defecto; es el mismo motivo por el que tests-windows.yml también se dispara con push.
+#
+# Qué hace, en orden: arma con scripts/make_windows.sh (PyInstaller onedir + check_bundle + --selftest + Inno Setup) y después
+# prueba el instalador como lo haría una persona (scripts/windows/probar_instalador.py): con Batea abierta no instala, instala en
+# silencio, corre check_bundle y --selftest sobre lo INSTALADO, levanta el exe instalado en modo servidor, mira la clave batea:// y desinstala.
+# Plan: docs/windows-etapa3.md (3.7, y la nota del paso 5 sobre el instalador).
+
+name: Armar Batea para Windows (prueba)
+
+on:
+  push:
+    branches: [windows-ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Instalador y carpeta de Batea para Windows
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-windows]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MSYS2_ARG_CONV_EXCL: "*"     # Git Bash no tiene que cambiar argumentos como /VERYSILENT
+      INNO_SETUP_VERSION: "6.7.1"
+    steps:
+      - name: Guarda de rama (solo windows-ci)
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/windows-ci" ]; then
+            echo "Este workflow solo corre en la rama windows-ci (es: $GITHUB_REF)"
+            exit 1
+          fi
+
+      - name: Saltos de línea (los scripts de bash tienen que quedar con LF)
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Dependencias de la interfaz
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Inno Setup (versión fija)
+        run: |
+          choco install innosetup --version="$INNO_SETUP_VERSION" --yes --no-progress
+          ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files (x86)/Inno Setup 6/Languages/Spanish.isl"
+
+      - name: Armar (PyInstaller, check_bundle, --selftest, Inno Setup)
+        run: bash scripts/make_windows.sh
+
+      - name: Datos del armado
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "INSTALADOR=$GITHUB_WORKSPACE/build/windows/instalador/Batea-Setup-$VERSION-beta.exe" >> "$GITHUB_ENV"
+          echo "PY=$GITHUB_WORKSPACE/build/windows/venv/Scripts/python.exe" >> "$GITHUB_ENV"
+          echo "DESTINO=$LOCALAPPDATA/Programs/Batea" >> "$GITHUB_ENV"
+          echo "DATOS=$RUNNER_TEMP/batea-datos" >> "$GITHUB_ENV"
+
+      - name: Con Batea abierta, el instalador no instala
+        run: '"$PY" scripts/windows/probar_instalador.py abierta --instalador "$(cygpath -w "$INSTALADOR")"'
+
+      - name: 1. Instalar en silencio (por usuario, sin administrador)
+        run: '"$PY" scripts/windows/probar_instalador.py instalar --instalador "$(cygpath -w "$INSTALADOR")"'
+
+      - name: 2. check_bundle y --selftest sobre el exe INSTALADO
+        run: |
+          "$PY" scripts/check_bundle.py "$(cygpath -m "$DESTINO")"
+          mkdir -p "$RUNNER_TEMP/selftest-home" "$RUNNER_TEMP/selftest-rb"
+          ST=0
+          BATEA_HOME="$(cygpath -m "$RUNNER_TEMP/selftest-home")" BATEA_RB_DIR="$(cygpath -m "$RUNNER_TEMP/selftest-rb")" \
+            BATEA_SELFTEST_LOG="$(cygpath -m "$RUNNER_TEMP/selftest-instalado.log")" \
+            "$PY" -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))' "$(cygpath -m "$DESTINO/Batea.exe")" --selftest || ST=$?
+          cat "$RUNNER_TEMP/selftest-instalado.log"
+          { echo "### Selftest del exe instalado"; echo '```'; cat "$RUNNER_TEMP/selftest-instalado.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $ST
+
+      - name: 3. El exe instalado en modo servidor (/api/status y /), sin procesos sueltos
+        run: '"$PY" scripts/windows/probar_instalador.py servidor --datos "$(cygpath -w "$DATOS")" --puerto 8799'
+
+      - name: 4. La clave batea:// apunta al exe instalado
+        run: '"$PY" scripts/windows/probar_instalador.py registro'
+
+      - name: 5. Desinstalar en silencio (quita el programa y la clave, deja los datos)
+        run: '"$PY" scripts/windows/probar_instalador.py desinstalar --datos "$(cygpath -w "$DATOS")"'
+
+      - name: SHA256 y tamaños en el resumen
+        run: |
+          HASH="$(sha256sum "$INSTALADOR" | cut -d' ' -f1)"
+          {
+            echo "### Batea $VERSION (beta) para Windows"
+            echo
+            echo "| Archivo | Tamaño | SHA256 |"
+            echo "|---|---|---|"
+            echo "| \`$(basename "$INSTALADOR")\` | $(du -h "$INSTALADOR" | cut -f1) | \`$HASH\` |"
+            echo
+            echo "Carpeta \`Batea\\\`: $(du -sh build/windows/carpeta/Batea | cut -f1) sin comprimir."
+            echo "Sin firma: Windows mostrará «Windows protegió tu PC» (Más información → Ejecutar de todos modos)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$HASH  $(basename "$INSTALADOR")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: batea-windows-instalador-${{ github.run_number }}
+          path: build/windows/instalador/Batea-Setup-*-beta.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: batea-windows-carpeta-${{ github.run_number }}
+          path: build/windows/carpeta
+          if-no-files-found: error
+          retention-days: 14

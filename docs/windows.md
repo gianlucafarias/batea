@@ -124,13 +124,31 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
 - Pruebas: `tests/test_windows_arranque.py` (registro y ctypes falsos, `ES_WINDOWS` parchado; incluye que en Mac nada cambia). CI: job `huerfanos-windows` de `tests-windows.yml`.
 - **Falta el PC real** (`A VERIFICAR`): ver el cuadro de WebView2 (hay que desinstalar el runtime en un equipo de prueba), abrir Batea dos veces con el exe, y comprobar en el Administrador de tareas que al cerrar la ventana no queda ningún «Batea» (lo probado en CI es matar el proceso principal sin empaquetar; el exe empaquetado se prueba en el paso 5).
 
+### Etapa 3, paso 5 (instalador de prueba para Windows)
+- **Qué se arma**: `scripts/make_windows.sh` (Git Bash en `windows-latest`) corre PyInstaller en modo carpeta (`--onedir --windowed --noupx`: sin compresor de ejecutables, que los antivirus marcan) y deja `build/windows/carpeta/Batea/Batea.exe`. Después, con Inno Setup 6.7.1 y `scripts/windows/batea.iss`, arma `Batea-Setup-<VERSION>-beta.exe`. La versión sale del archivo `VERSION` y va en el exe y en el instalador. No firma ni publica nada.
+- **Qué comprueba el build** (corta si algo falla): `check_bundle.py` sobre `Batea.exe` (todo módulo de `backend/batea` tiene que estar dentro) y `Batea.exe --selftest`, que en Windows suma: `webview.platforms.edgechromium` (pythonnet y .NET, sin abrir ventana), una base SQLCipher de ejemplo, un AIFF generado convertido con `audio_win`, `plataforma.discos()` y el runtime de WebView2 (solo informa).
+- **El instalador**: por usuario en `%LOCALAPPDATA%\Programs\Batea`, sin administrador ni aviso de UAC. Acceso directo en el menú Inicio y uno opcional en el escritorio (viene desmarcado). Registra `batea://` en `HKCU\Software\Classes\batea` con `"…\Batea.exe" --run-module batea.links "%1"`, el mismo punto de entrada del applet de Mac. En español. No instala nada más que Batea (WebView2 no va incluido: si falta, Batea lo avisa al abrir). Si Batea está abierta (mutex `Local\Batea-instancia-unica`), el instalador y el desinstalador piden cerrarla.
+- **Desinstalar** quita la carpeta del programa, los accesos directos y la clave `batea://`. No toca los datos (`%APPDATA%\Batea`) ni el registro de errores (`%LOCALAPPDATA%\Batea\Logs`).
+- **Workflow** `.github/workflows/build-windows.yml`: solo en la rama `windows-ci`, cuando el mensaje del commit lleva `[build-windows]`, o a mano. Sin secretos, `contents: read`, sin releases ni tags. Después de armar prueba el instalador como lo haría una persona (`scripts/windows/probar_instalador.py`): con Batea abierta no instala; instala en silencio; `check_bundle.py` y `--selftest` sobre el exe instalado; el exe instalado en modo servidor (`/api/status`, `/` y un link `batea://`) sin procesos sueltos al matarlo; la clave `batea://`; desinstala y comprueba que el programa y la clave desaparecen y que los datos quedan. Sube dos artefactos de 14 días: `batea-windows-instalador-<corrida>` (el `.exe`) y `batea-windows-carpeta-<corrida>` (la carpeta `Batea\`); el SHA256 del instalador queda en el resumen de la corrida.
+- **Si Defender marca el exe**: hoy se usa el cargador (bootloader) de PyInstaller que viene precompilado. Una opción, si hace falta, es compilarlo desde el código fuente en el build; no se hace por ahora.
+
+#### Probar el instalador en un PC (para quien lo hace)
+1. Bajar el instalador. Con la CLI de GitHub (cuenta con acceso al repositorio): `gh run download <id-de-la-corrida> -R gianlucafarias/batea -n batea-windows-instalador-<numero>`; o en GitHub → Actions → la corrida «Armar Batea para Windows (prueba)» → «Artifacts». El artefacto es un zip con `Batea-Setup-<versión>-beta.exe` adentro; hay que extraerlo.
+2. Abrir el instalador. El navegador puede avisar que el archivo no es común: elegir **Conservar**. Después Windows muestra **«Windows protegió tu PC»** (SmartScreen, «editor desconocido»): **Más información** y después **Ejecutar de todos modos**. Pasa porque la versión de prueba no está firmada.
+3. Seguir el asistente (en español). No pide administrador. Marcar «Crear un acceso directo en el escritorio» si se quiere. Al final, «Ejecutar Batea».
+4. Si Batea muestra un aviso de WebView2, instalarlo desde el link que da y volver a abrir.
+5. El registro de errores está en `%LOCALAPPDATA%\Batea\Logs\Batea.log` (pegarlo en la barra de dirección del Explorador). Los datos están en `%APPDATA%\Batea`.
+6. Para desinstalar: Configuración → Aplicaciones → Aplicaciones instaladas → Batea → Desinstalar (o `unins000.exe` dentro de `%LOCALAPPDATA%\Programs\Batea`). Los datos y el registro quedan; se pueden borrar a mano.
+7. Sin instalar: el artefacto `batea-windows-carpeta-<numero>` trae la carpeta `Batea\`; se extrae y se abre `Batea.exe` (con el mismo aviso de SmartScreen; para evitarlo en cada archivo, clic derecho en el zip → Propiedades → «Desbloquear» antes de extraer).
+- **Falta el PC real** (`A VERIFICAR`): que SmartScreen y Defender se comporten como se describe, abrir la ventana de verdad con el exe instalado (en CI solo se prueba el modo servidor y el selftest, sin ventana), el aviso de «cerrar Batea» con la ventana abierta (en CI se prueba con el mutex, en silencio) y que `batea://` abra Batea desde otro programa (en CI se prueba el comando, no el navegador).
+
 ## Qué falta
 
 - Etapa 2 terminada (rutas y discos). Lo que sigue sin comprobar en un Windows real está en «Suposiciones sin comprobar».
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
 - `.m4a` ALAC en Windows: no suena ni se analiza (decisión del usuario; ver «Etapa 3, paso 2»). AAC en `.m4a` sí suena.
 - `timeline.py`: en Windows ya hay una tabla medida contra Edge (ver «Etapa 3, paso 3»); falta comprobar rekordbox de Windows y la latencia de salida en un PC real.
-- Instalador, firma del código y actualizador propios (hoy el actualizador está apagado en Windows).
+- Firma del código y actualizador propios (hoy el actualizador está apagado en Windows). El instalador de prueba existe (ver «Etapa 3, paso 5»), sin firma.
 - Ícono en la bandeja del sistema (equivale a la barra de menús).
 - Textos de la interfaz que nombran Finder, Mac, Aplicaciones, `.dmg`, etc.
 - Probar todo en un Windows real. Lo marcado `A VERIFICAR` en `plataforma.py` es una suposición no comprobada.

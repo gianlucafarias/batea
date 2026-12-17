@@ -28,6 +28,103 @@ def _tone_wav(path: Path) -> None:
     sf.write(str(path), (chord * pulse / 8).astype("float32"), sr)
 
 
+# ------------------------------------------------------------------ solo Windows (etapa 3, paso 5)
+def _modulos_windows() -> str:
+    """Los módulos que solo se usan en Windows viajan en el exe (psutil y los de Windows de batea)."""
+    import importlib
+
+    mods = ["psutil", "batea.arranque_win", "batea.audio_win", "batea.discos", "batea.rutas", "batea.plataforma"]
+    for m in mods:
+        importlib.import_module(m)
+    return ", ".join(m.removeprefix("batea.") for m in mods)
+
+
+def _webview_edge() -> str:
+    """Carga el motor de WebView2 de pywebview (pythonnet y los DLL de .NET) sin abrir ninguna ventana."""
+    from webview.platforms import edgechromium  # noqa: F401
+
+    return "edgechromium carga, sin abrir ventana"
+
+
+def _webview2_runtime() -> str:
+    """Informa si el runtime de WebView2 figura en el registro. No falla: el equipo de prueba puede no tenerlo."""
+    from . import arranque_win
+
+    version = arranque_win.webview2_version()
+    return f"runtime {version}" if version else "el runtime no figura en el registro (solo informa)"
+
+
+def _sqlcipher_cifrada(tmp: Path) -> str:
+    """Crea, cierra y reabre una base cifrada: prueba el DLL de cifrado, no solo el import."""
+    from sqlcipher3 import dbapi2 as sqlcipher
+
+    ruta = tmp / "cifrada.db"
+    c = sqlcipher.connect(str(ruta))
+    c.execute("PRAGMA key = 'clave-de-prueba'")
+    c.execute("CREATE TABLE t(x)")
+    c.execute("INSERT INTO t VALUES (42)")
+    c.commit()
+    c.close()
+    assert not ruta.read_bytes().startswith(b"SQLite format 3"), "la base no quedó cifrada"
+    c = sqlcipher.connect(str(ruta))
+    try:
+        c.execute("PRAGMA key = 'clave-de-prueba'")
+        assert c.execute("SELECT x FROM t").fetchone()[0] == 42, "no leyó lo que escribió"
+    finally:
+        c.close()
+    c = sqlcipher.connect(str(ruta))
+    try:
+        c.execute("PRAGMA key = 'otra-clave'")
+        try:
+            c.execute("SELECT x FROM t").fetchone()
+        except sqlcipher.DatabaseError:
+            pass
+        else:
+            raise AssertionError("abrió la base con una clave equivocada")
+    finally:
+        c.close()
+    return f"SQLCipher {sqlcipher.sqlite_version}: cifra, abre con la clave y rechaza otra"
+
+
+def _aiff_a_wav(tmp: Path) -> str:
+    """Convierte un AIFF generado a WAV con `audio_win` y comprueba la cabecera, la duración y las muestras."""
+    import numpy as np
+    import soundfile as sf
+
+    from . import audio_win
+
+    sr, n = 44100, 44100
+    muestras = (0.3 * np.sin(2 * np.pi * 440 * np.arange(n) / sr) * 32767).astype("int16")
+    aiff = tmp / "prueba.aiff"
+    sf.write(str(aiff), muestras, sr, format="AIFF", subtype="PCM_16")
+    wav = audio_win.wav_de(1, aiff)
+    cabecera = wav.read_bytes()[:12]
+    assert cabecera[:4] == b"RIFF" and cabecera[8:12] == b"WAVE", cabecera
+    info = sf.info(str(wav))
+    assert info.frames == n and info.samplerate == sr, (info.frames, info.samplerate)
+    leidas, _ = sf.read(str(wav), dtype="int16")
+    assert np.array_equal(leidas, muestras), "las muestras cambiaron en la conversión"
+    return f"AIFF 16 bit → WAV, {info.frames} muestras iguales"
+
+
+def _discos() -> str:
+    from . import plataforma
+
+    lista = plataforma.discos()
+    return f"{len(lista)} disco(s): " + ", ".join(d.raiz for d in lista)
+
+
+def _checks_windows(tmp: Path) -> list[tuple[str, object]]:
+    return [
+        ("Windows: módulos propios y psutil", _modulos_windows),
+        ("Windows: ventana de WebView2 (pythonnet, sin abrir ventana)", _webview_edge),
+        ("Windows: runtime de WebView2 (informa, no falla)", _webview2_runtime),
+        ("Windows: base SQLCipher de ejemplo", lambda: _sqlcipher_cifrada(tmp)),
+        ("Windows: AIFF a WAV (audio_win)", lambda: _aiff_a_wav(tmp)),
+        ("Windows: lista de discos", _discos),
+    ]
+
+
 def run() -> int:
     """Corre la prueba. Un exe de Windows sin consola (`--windowed`) no tiene stdout: el informe va a un archivo
     (`BATEA_SELFTEST_LOG` o `%LOCALAPPDATA%\\Batea\\Logs\\selftest.log`) y el código de salida es el mismo."""
@@ -44,7 +141,7 @@ def run() -> int:
 
 
 def _run() -> int:
-    from . import config, runtime
+    from . import config, plataforma, runtime
 
     fails: list[str] = []
 
@@ -312,6 +409,10 @@ def _run() -> int:
         return "temas, caja, sesión, transición history:traktor y resync"
 
     check("fuentes: importar un volcado sintético", import_synthetic)
+
+    if plataforma.ES_WINDOWS:                    # lo que solo existe en el exe de Windows
+        for name, fn in _checks_windows(tmp):
+            check(name, fn)
 
     print("\nRESULTADO:", "todo bien" if not fails else f"fallaron {len(fails)}: {', '.join(fails)}")
     return 0 if not fails else 1
