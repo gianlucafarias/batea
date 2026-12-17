@@ -281,6 +281,9 @@ Cada paso es uno o pocos commits en la rama `windows` (se sube a `windows-ci` pa
 | 6 | Documentar en `docs/windows.md` (qué se confirmó, qué sigue como `A VERIFICAR`) y entregar la lista del punto 5. | Revisión. |
 | 7 | (Solo si se decide) PyAV para `.m4a`: convertir a WAV y que `analysis._load` pueda leer M4A en Windows. | CI: tabla de formatos con M4A/ALAC. PC: punto 8. |
 
+**Paso 2, hecho** (rama `windows`). `backend/batea/audio_win.py` y la rama de `audio()` en `api.py`, tal como en 1.3 (opción A): solo `ES_WINDOWS` y `.aif/.aiff`, WAV con `soundfile` del mismo subtipo, caché `cache/audio-win/<id>-<mtime_ns>-<tamaño>.wav`, candado por archivo, `.part` + `plataforma.reemplazar`, límite de 2 GB por uso reciente (al agregar y al arrancar). Errores: 500 con el motivo. Subtipos sin igual en WAV (8 bit, u-law) pasan a 16 bit.
+`.m4a`/ALAC siguen sin soporte en Windows (decisión del usuario). Pruebas en `tests/test_audio_aiff_windows.py`; el job `audio-windows` suma `scripts/windows/aiff_backend_windows.py` (backend real + Edge). Detalle y resultado de CI en `docs/windows.md`, «Etapa 3, paso 2».
+
 Orden: 0 → 1 → (2, 3, 4 en paralelo posible, pero se hacen de a uno) → 5 → 6.
 
 Cosas que **solo** se ven en el PC y no se pueden simular: rekordbox, Traktor y Serato aceptando los archivos exportados (`Location` con la letra sin codificar, `VOLUME="D:"`, M3U con `D:\`); carpeta de la librería nueva de Serato (tres lugares posibles en `docs/windows.md`); `rekordbox.exe` y demás nombres de proceso; `master.db` abierta por rekordbox con `FILE_SHARE_*`; cambio de letra de un disco real; oído (latencia de salida y sincronía); Defender y SmartScreen.

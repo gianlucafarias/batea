@@ -74,11 +74,22 @@ Estado del port a Windows. Este documento se actualiza en cada etapa.
   (`SeratoSourceWindowsForzadoTests`, `NowPlayingWindowsForzadoTests`). Las pruebas de macOS no cambian de expectativa.
 - Límite conocido: los ids de las cajas incluyen la raíz de la biblioteca (`sqlite:D:\:...`), así que si el disco cambia de letra las cajas de ese disco se ven como nuevas. Los temas no (la ruta pasa por `discos.guardar`).
 
+### Etapa 3, paso 2 (AIFF)
+- Edge (el motor de WebView2) no reproduce AIFF; MP3, WAV, FLAC, OGG y AAC sí (medido en CI, ver `docs/windows-etapa3.md`).
+  En Windows, `GET /api/tracks/{id}/audio` convierte los `.aif`/`.aiff` a WAV con `soundfile` (`backend/batea/audio_win.py`) y sirve la copia con el mismo `FileResponse` (con `Range`).
+  Las muestras y el subtipo (16, 24, 32 bit o float) quedan iguales. En Mac y para los demás formatos la ruta es la de siempre.
+- Caché: `cache/audio-win/<id>-<fecha>-<tamaño>.wav` dentro de la carpeta de datos (`%APPDATA%\Batea\cache\audio-win`). Límite de 2 GB: al agregar un archivo y al arrancar se borran los menos usados.
+  Un AIFF de 7 minutos ocupa unos 74 MB (16 bit) o 111 MB (24 bit); la primera vez tarda uno o dos segundos y después sale de la caché. Es seguro borrar esa carpeta.
+- Si la conversión falla, la ruta contesta 500 («No se pudo convertir el AIFF para reproducirlo…») y el reproductor muestra «No se pudo reproducir este archivo».
+- `.m4a` / ALAC: sin soporte en Windows (no se reproduce ni se analiza). Es una decisión del usuario; agregarlo costaría PyAV (unos 30 MB).
+- CI: el job `audio-windows` levanta el backend con una base temporal y dos AIFF y comprueba en Edge real que cargan, suenan, saltan de posición y decodifican igual (`scripts/windows/aiff_backend_windows.py`).
+- Pruebas: `tests/test_audio_aiff_windows.py` (con `ES_WINDOWS` parchado, corre también en Mac).
+
 ## Qué falta
 
 - Etapa 2 terminada (rutas y discos). Lo que sigue sin comprobar en un Windows real está en «Suposiciones sin comprobar».
 - Normalización de nombres (NFD): macOS guarda los nombres descompuestos; en Windows hay que revisar qué se compara y cómo.
-- AIFF en WebView2: no está claro que el reproductor del navegador de Windows lea AIFF; puede hacer falta convertir o decodificar en el backend.
+- `.m4a` ALAC en Windows: no suena ni se analiza (decisión del usuario; ver «Etapa 3, paso 2»). AAC en `.m4a` sí suena.
 - `timeline.py`: los desfases del principio de los MP3 se midieron con el decodificador de macOS; hay que volver a medirlos con el de Chromium.
 - Instalador, firma del código y actualizador propios (hoy el actualizador está apagado en Windows).
 - Ícono en la bandeja del sistema (equivale a la barra de menús).

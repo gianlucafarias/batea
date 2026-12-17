@@ -61,11 +61,12 @@ jobs:
         run: python -m pytest -q tests/test_audio_export.py
 
   # Mide qué formatos reproduce Edge (el motor de WebView2) y cuánto desfasa cada decodificador en los MP3.
-  # Es independiente de las pruebas: si falla, no tapa su resultado. No cambia nada de la app (docs/windows-etapa3.md, paso 1).
+  # Es independiente de las pruebas: si falla, no tapa su resultado (docs/windows-etapa3.md, pasos 1 y 2).
+  # Además levanta el backend real contra una base temporal con dos AIFF y comprueba que Edge los reproduce por /api/tracks/{id}/audio.
   audio-windows:
-    name: Audio en Edge (formatos y desfases de MP3)
+    name: Audio en Edge (formatos, desfases de MP3 y AIFF por el backend)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -84,11 +85,23 @@ jobs:
         shell: bash
         run: python scripts/windows/audio_windows.py --salida resultados-audio
 
+      - name: Instalar el backend (solo en este job)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python -m pip install -r backend/requirements-windows.in
+
+      - name: Edge reproduce un AIFF por la ruta real del backend
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python scripts/windows/aiff_backend_windows.py --salida resultados-audio
+
       - name: Resumen del job
         if: always()
         shell: bash
         run: |
-          if [ -f resultados-audio/resumen.md ]; then cat resultados-audio/resumen.md >> "$GITHUB_STEP_SUMMARY"; fi
+          for f in resumen.md aiff-backend.md; do
+            if [ -f "resultados-audio/$f" ]; then cat "resultados-audio/$f" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

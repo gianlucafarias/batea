@@ -65,7 +65,7 @@ function AnalysisOrigin({ d }: { d: TrackDetail }) {
   const prog = PROGRAM[d.source] ?? null
   const bpmFrom = d.analyzed === 'audio' ? 'Batea' : prog ?? 'Batea'
   let key: string
-  if (!d.key) key = prog ? `${prog} no analizó el tono de este tema (activalo en ${prog} o completalo en Analizar e importar)` : 'sin tono todavía'
+  if (!d.key) key = prog ? `${prog} no analizó el tono de este tema (actívalo en ${prog} o complétalo en Analizar e importar)` : 'sin tono todavía'
   else if (d.key_est) key = 'estimado por Batea (puede no coincidir con rekordbox)'
   else if (prog && d.analyzed !== 'audio') key = prog
   else key = 'Batea o la etiqueta del archivo'
@@ -379,7 +379,6 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
               </Seg>
             )}
           </div>
-          <div className="faint rec-hint">Temas que encajan por BPM y tono y son de tu mismo estilo: lo que ya tocaste, tus playlists y carpetas. Pasá el mouse para ver todos los motivos.</div>
           {recs === null && <div className="faint">Buscando…</div>}
           <HoverList className="rel-list">
             {recs?.slice(0, allRecs ? 30 : 6).map((r) => {

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, analysis, anlz, config, cues, db, discos, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, rutas, setinsights, setplan, universe, updater, timeline, updates, wave2
+from . import agents, analysis, anlz, audio_win, config, cues, db, discos, discover, export, features, folders, jobs, keyfill, links, plataforma, quality, rbsync, recommend, runtime, rutas, setinsights, setplan, universe, updater, timeline, updates, wave2
 from .audio_export import router as audio_export_router
 from .sources import registry
 from .sources.base import KINDS, LABELS
@@ -27,6 +27,11 @@ db.init()
 discos.leer()      # Windows: qué discos hay y cómo se llamaban, antes de la primera consulta
 with db.conn() as _c:
     discover.init(_c)
+
+
+@app.on_event("startup")
+def _clean_audio_win() -> None:
+    audio_win.al_arrancar()
 
 
 @app.on_event("startup")
@@ -1062,6 +1067,11 @@ def audio(tid: int):
     # WebKit solo reconoce los nombres estándar (rechaza audio/x-flac, que es lo que da Python)
     ext = Path(p).suffix.lower()
     mt = AUDIO_MIME.get(ext) or mimetypes.guess_type(p)[0] or "audio/mpeg"
+    if audio_win.necesita_conversion(p):    # Windows: WebView2 no lee AIFF, se sirve su copia en WAV (Starlette responde Range)
+        try:
+            p, mt = str(audio_win.wav_de(tid, p)), "audio/wav"
+        except Exception as e:
+            raise HTTPException(500, f"No se pudo convertir el AIFF para reproducirlo: {e}")
     return FileResponse(p, media_type=mt)
 
 
