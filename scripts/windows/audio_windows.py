@@ -386,6 +386,7 @@ def si_no(v) -> str:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")   # la consola de Windows usa cp1252 y no tiene el signo «−» de las tablas
     ap = argparse.ArgumentParser()
     ap.add_argument("--salida", default="resultados-audio", help="carpeta de salida (tablas, JSON y archivos de muestra)")
     ap.add_argument("--sin-edge", action="store_true", help="no abrir Edge (solo FFmpeg y libsndfile)")
@@ -462,10 +463,11 @@ def main() -> int:
     L.append("")
     L.append("La ráfaga de ruido (5 ms) está en la muestra 1,000 s del original. Valor = correlación con la ráfaga original (precisa a la muestra). "
              "`lag Mac` = lo que `timeline._decoder_lag` dice que FFmpeg/Essentia llega más tarde que AudioToolbox (medido en Mac). "
-             "Si Edge decodifica igual que FFmpeg, `Edge − FFmpeg` es 0 en todas las filas.")
+             "Si Edge decodifica igual que FFmpeg, `Edge − FFmpeg` es 0 en todas las filas. "
+             "`recorte libsndfile→Edge` = muestras que hay que sacar del principio de lo que decodifica libsndfile (el backend en Windows) para llevarlo a la línea de Edge; negativo = agregar ceros.")
     L.append("")
-    L.append("| Clase | tipo / encoder / retardo del tag | FFmpeg | libsndfile | Edge | Edge − FFmpeg | Edge − libsndfile | lag Mac |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| Clase | tipo / encoder / retardo del tag | FFmpeg | libsndfile | Edge | Edge − FFmpeg | Edge − libsndfile | recorte libsndfile→Edge | lag Mac |")
+    L.append("|---|---|---|---|---|---|---|---|---|")
     summary = []
     for name, info, f_, s_, e_ in rows_off:
         if info["grupo"] != "mp3":
@@ -475,9 +477,9 @@ def main() -> int:
         df = None if e_ is None or f_ is None else c(e_) - c(f_)
         ds = None if e_ is None or s_ is None else c(e_) - c(s_)
         L.append(f"| {name} | {info.get('tipo', '?')} / {info.get('encoder', '?')} / {info.get('retardo_tag', '?')} | {ms(c(f_), sr)} | {ms(c(s_), sr)} | "
-                 f"{ms(c(e_), sr)} | {ms(df, sr)} | {ms(ds, sr)} | {info.get('lag_essentia_mac', '?')} |")
+                 f"{ms(c(e_), sr)} | {ms(df, sr)} | {ms(ds, sr)} | {ms(None if ds is None else -ds, sr)} | {info.get('lag_essentia_mac', '?')} |")
         summary.append({"clase": name, "sr": sr, "tipo": info.get("tipo"), "encoder": info.get("encoder"), "retardo_tag": info.get("retardo_tag"),
-                        "ffmpeg": c(f_), "libsndfile": c(s_), "edge": c(e_), "edge_menos_ffmpeg": df, "edge_menos_libsndfile": ds,
+                        "ffmpeg": c(f_), "libsndfile": c(s_), "edge": c(e_), "edge_menos_ffmpeg": df, "edge_menos_libsndfile": ds, "recorte_libsndfile_a_edge": None if ds is None else -ds,
                         "lag_essentia_mac": info.get("lag_essentia_mac"), "lag_libsndfile_mac": info.get("lag_libsndfile_mac")})
     L.append("")
     L.append("Mismos números con el primer cruce del 50 % del pico (menos preciso, por el ruido de la ráfaga):")
