@@ -17,6 +17,7 @@ import { LiveWaveform, useWaveform } from './Waveform'
 import { GlyphSwap, HoverList } from '../lib/fluidHover'
 import { Seg } from '../lib/Seg'
 import '../mixpicker.css'
+import { mostrarEnGestor } from '../plataforma'
 
 
 const REL_LABEL = { mix: 'Mezcla bien con', mashup: 'Mashup con', similar: 'Misma vibra que', history: 'Lo tocaste con', avoid: 'No va con' } as const
@@ -229,7 +230,7 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
     <aside className="tpanel" key={d.id}>
       <div className="tpanel-head">
         <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
-          {d.online && <button className="btn ghost sm icon" title="Mostrar en Finder" aria-label="Mostrar en Finder" onClick={() => api.reveal(d.id)}><IconFinder size={14} /></button>}
+          {d.online && <button className="btn ghost sm icon" title={mostrarEnGestor()} aria-label={mostrarEnGestor()} onClick={() => api.reveal(d.id)}><IconFinder size={14} /></button>}
           <button className="btn ghost sm icon" title="Cerrar" aria-label="Cerrar" onClick={() => select(null)}><IconX size={15} /></button>
         </div>
       </div>

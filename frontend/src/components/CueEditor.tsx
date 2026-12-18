@@ -12,6 +12,7 @@ import { bestSource, cuesOf, draw as drawWave, flatWaveform, useWave2, WaveLayer
 import { IconAlert, IconMore, IconPause, IconPlay, IconX } from './icons'
 import { Glyph, IconKeyboard, IconMagnet, IconUndo, IconZoomIn, IconZoomOut } from './cueeditor/glyphs'
 import { Pill, Stat } from './meta'
+import { atajo } from '../plataforma'
 
 const MIN_WIN = 0.12, MAX_WIN = 150
 const clampWin = (w: number) => Math.min(MAX_WIN, Math.max(MIN_WIN, w))
@@ -570,7 +571,7 @@ function Editor({ id, closing }: { id: number; closing: boolean }) {
                 <span><kbd>Mayús</kbd>+<kbd>←</kbd><kbd>→</kbd>Cuatro beats</span><span><kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd>10 ms</span>
                 <span><kbd>Alt</kbd><kbd>Mayús</kbd>+<kbd>←</kbd><kbd>→</kbd>1 ms</span><span><kbd>+</kbd><kbd>−</kbd>Zoom</span>
                 <span><kbd>[</kbd><kbd>]</kbd>Ajuste fino (Mayús: 10 ms)</span><span><kbd>Supr</kbd>Borrar la cue</span>
-                <span><kbd>⌘S</kbd>Guardar</span><span><kbd>Esc</kbd>Cerrar</span>
+                <span><kbd>{atajo('guardar')}</kbd>Guardar</span><span><kbd>Esc</kbd>Cerrar</span>
               </div>
             )}
           </div>

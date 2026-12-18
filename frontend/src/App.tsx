@@ -27,6 +27,7 @@ import { drainLinks } from './links'
 import { isActiveJob } from './sources'
 import { useApp, usePlayer } from './store'
 import { spring, usePresence } from './lib/motion'
+import { esAtajoVolver } from './plataforma'
 
 // el mapa 3D trae three.js (pesado): se carga recién cuando se abre
 
@@ -127,7 +128,7 @@ export default function App() {
         usePlayer.getState().toggle()
       }
       if (e.key === 'Escape') useApp.getState().select(null)
-      if (e.metaKey && e.key === '[') { e.preventDefault(); useApp.getState().goBack() }
+      if (esAtajoVolver(e)) { e.preventDefault(); useApp.getState().goBack() }
     }
     // botón "atrás" del mouse
     const onMouseUp = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); useApp.getState().goBack() } }

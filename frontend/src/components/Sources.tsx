@@ -6,6 +6,7 @@ import type { Job } from '../types'
 import { CuesSection } from './CuesSection'
 import { IconClock, IconDrive, IconPlus, IconSync } from './icons'
 import { Pill } from './meta'
+import { equipo } from '../plataforma'
 
 const DISMISSED_KEY = 'batea.sources.dismissed'
 const relativeTime = new Intl.RelativeTimeFormat('es-AR', { style: 'short' })
@@ -18,7 +19,7 @@ function readDismissed(): string[] {
 }
 
 function sourceStatus(source: LibrarySource): string {
-  if (!source.found) return 'No está en esta Mac'
+  if (!source.found) return `No está en esta ${equipo()}`
   if (source.app_running) return `${source.label} está abierto. Batea ve lo último que guardaste.`
   const time = source.last_sync ? new Date(source.last_sync).getTime() : NaN
   if (!Number.isFinite(time)) return source.detail || 'Todavía no lo leí'
@@ -120,7 +121,7 @@ export function SourcesNotice() {
   if (!notice) return null
   return (
     <div className="source-notice">
-      <span>Encontré {notice.label} en esta Mac. ¿Traigo tu librería?</span>
+      <span>Encontré {notice.label} en esta {equipo()}. ¿Traigo tu librería?</span>
       <div>
         <button className="btn sm" disabled={pending} onClick={() => void toggleSource(notice)}>Traer</button>
         <button className="btn ghost sm" disabled={pending} onClick={() => dismiss(notice.kind)}>No</button>
@@ -192,7 +193,7 @@ function TraktorLive() {
 
   return (
     <div className="traktor-live">
-      <p>Traktor avisa qué suena por <b>Broadcasting</b>. Solo viaja el nombre del tema, dentro de tu Mac.</p>
+      <p>Traktor avisa qué suena por <b>Broadcasting</b>. Solo viaja el nombre del tema, dentro de tu {equipo()}.</p>
       <ol className="traktor-live-steps">
         <li>En Traktor, abrí <b>Preferences → Broadcasting</b> y completá estos datos:</li>
       </ol>
@@ -336,7 +337,7 @@ export function SourcesPanel() {
       {!legacy && (
         <div className="sources-add source-row">
           <button className="btn sm ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}><IconPlus size={13} /> Agregar otro programa…</button>
-          {adding && (foundInactive.length ? foundInactive.map(renderRow) : <div className="muted">No hay otros programas de DJ en esta Mac.</div>)}
+          {adding && (foundInactive.length ? foundInactive.map(renderRow) : <div className="muted">No hay otros programas de DJ en esta {equipo()}.</div>)}
         </div>
       )}
     </div>

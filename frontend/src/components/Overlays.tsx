@@ -10,6 +10,7 @@ import { LiveWaveform, useWaveform } from './Waveform'
 import { GlyphSwap, HoverList } from '../lib/fluidHover'
 import { spring, usePresence } from '../lib/motion'
 import { useDialog } from '../lib/useDialog'
+import { mostrarEnGestor } from '../plataforma'
 
 const LAST_TARGET = 'batea.export.target'
 const FALLBACK_TARGET: ExportTarget = {
@@ -81,7 +82,7 @@ export function ExportDialog() {
       const missing = [res.missing ? `${res.missing} sin archivo ahora` : '', res.kept ? `más ${res.kept} ${res.kept === 1 ? 'caja' : 'cajas'} de antes` : '', res.cue_tracks ? `cues de ${res.cue_tracks} ${res.cue_tracks === 1 ? 'tema' : 'temas'}` : '', res.grid_missing ? `${res.grid_missing} sin grilla` : ''].filter(Boolean).map((x) => `. ${x[0].toUpperCase()}${x.slice(1)}`).join('')
       toast(res.tracks ? `${cur.label}: ${res.tracks} ${res.tracks === 1 ? 'tema' : 'temas'}${missing}` : (res.warnings[0] ?? 'No había temas para exportar'),
         res.tracks ? 'ok' : 'error',
-        res.tracks ? { label: 'Mostrar en Finder', run: () => { api.revealExport(res.path).catch((e) => toast((e as Error).message, 'error')) } } : undefined)
+        res.tracks ? { label: mostrarEnGestor(), run: () => { api.revealExport(res.path).catch((e) => toast((e as Error).message, 'error')) } } : undefined)
     } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
   }
   return (

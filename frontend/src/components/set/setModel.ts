@@ -1,6 +1,7 @@
 import type { SetPlanTransition } from '../../types'
 import { parseSaved, preset, type SavedMix } from '../mixlab/automation'
 import type { Transition } from '../mixlab/model'
+import { equipo } from '../../plataforma'
 
 /** Compases que se escuchan antes de la entrada y después del fin de la mezcla. */
 export const LEAD_BARS = 16
@@ -49,7 +50,7 @@ export function notEnoughHelp(items: { online: boolean; grid: string; disk?: str
     parts.push(`${n} de ${items.length} temas ${n === 1 ? 'está' : 'están'} en el disco “${disk}” y no ${n === 1 ? 'lo' : 'los'} encuentro: conectalo.`)
   }
   const local = offline.filter((i) => !i.disk).length
-  if (local) parts.push(`${local} de ${items.length} temas no ${local === 1 ? 'tiene' : 'tienen'} el archivo en la Mac.`)
+  if (local) parts.push(`${local} de ${items.length} temas no ${local === 1 ? 'tiene' : 'tienen'} el archivo en la ${equipo()}.`)
   if (noGrid) parts.push(`${noGrid} ${noGrid === 1 ? 'no tiene' : 'no tienen'} grilla de compases: ${noGrid === 1 ? 'analizalo' : 'analizalos'} desde la caja.`)
   if (!parts.length) parts.push('Hacen falta al menos dos temas distintos con grilla de compases.')
   return parts.join(' ')

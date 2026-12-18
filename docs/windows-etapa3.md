@@ -370,6 +370,17 @@ En ms (44,1 kHz): +1105 = 25,06 ms; +576 = 13,06 ms; −529 = −12,00 ms; −11
 - Sin placa de sonido: no se mide latencia de salida (WASAPI), solo decodificación y el avance del `<audio>`.
 - Un solo encoder LAME «real» (el de libsndfile); las clases `Lame` y `Lavf` son el mismo archivo con el tag cambiado a mano, y la VBRI es sintética.
 
+## Textos de Windows
+
+En Windows la interfaz no nombra la Mac; en Mac no cambia ninguna letra.
+
+- **Módulo único**: `frontend/src/plataforma.ts`. Detecta Windows con `navigator.userAgent` (WebView2 trae «Windows») y exporta las palabras (Mac/PC, Finder/Explorador, atajos). Las funciones son puras y reciben la plataforma, así `frontend/tests/plataforma.test.mjs` cubre las dos.
+- **Textos**: «Mostrar en Finder» → «Mostrar en el Explorador»; «esta/tu/la Mac» → «PC»; «Toda la PC y los discos» sin la frase de permiso de macOS; el aviso de permiso de macOS de la pantalla de carga no sale en Windows; «Tu Mac» de la ilustración de bienvenida → «Tu PC».
+- **Atajos**: guardar `⌘S` → `Ctrl+S`; deshacer `⌘Z` → `Ctrl+Z`; volver `⌘[` → `Alt+←`.
+- **Decisión del atajo «Volver»**: en Windows es **Alt+←** (el de los navegadores y el Explorador), porque `⌘[` no existe allí y Ctrl+[ no es costumbre. En Mac sigue siendo `⌘[` sin cambios. Los demás atajos (editor de cues, `⌘A` de las cajas, deshacer del set) ya aceptaban `ctrlKey`.
+- **Motor**: los mensajes de `audio_export.py`, `export.py` y `api.py` eligen la palabra con `plataforma.ES_WINDOWS` en cada llamada. `agents.py` («mové Batea a Aplicaciones») no puede salir en Windows: `runtime.translocated()` busca `AppTranslocation` en la ruta del ejecutable, algo que solo existe en macOS. Pruebas: `backend/tests/test_windows_textos.py`.
+- **Voseo**: en `Welcome.tsx` pasaron a neutro (en las dos plataformas) «lo haces», «acepta», «cuando se lo pides» y «Elígela».
+
 ## Preguntas para el usuario
 
 1. **¿Tenés archivos `.m4a` (sobre todo ALAC / Apple Lossless) en tu librería, o solo MP3, WAV, AIFF y FLAC?** Si los hay, hay que agregar un decodificador (PyAV, +30 MB) para que suenen y se analicen en Windows; si no, se queda afuera por ahora.

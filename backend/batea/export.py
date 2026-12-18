@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 
-from . import export_m3u, export_rekordbox, export_traktor
+from . import export_m3u, export_rekordbox, export_traktor, plataforma
 from .export_rekordbox import _classical, _location, export  # noqa: F401  (compatibilidad con imports viejos)
 
 TARGET_IDS = ("rekordbox", "traktor", "serato", "m3u")
@@ -47,7 +47,7 @@ def targets(sources: list[dict]) -> list[dict]:
         spec = dict(_TARGETS[tid])
         s = by.get(tid)
         ok = tid == "m3u" or bool(s and (s["enabled"] or s["found"]))
-        out.append({"id": tid, **spec, "available": ok, "reason": None if ok else f"No encontré {spec['label']} en esta Mac"})
+        out.append({"id": tid, **spec, "available": ok, "reason": None if ok else f"No encontré {spec['label']} en esta {'PC' if plataforma.ES_WINDOWS else 'Mac'}"})
     return out
 
 

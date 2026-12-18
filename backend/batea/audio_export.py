@@ -283,5 +283,5 @@ def reveal(job_id: str) -> dict:
     try:
         plataforma.revelar(path, check=True, capturar=True)
     except (OSError, subprocess.CalledProcessError) as exc:
-        raise HTTPException(500, "No pude mostrar el archivo en Finder.") from exc
+        raise HTTPException(500, "No pude mostrar el archivo en el Explorador." if plataforma.ES_WINDOWS else "No pude mostrar el archivo en Finder.") from exc
     return {"ok": True}

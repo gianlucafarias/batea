@@ -7,6 +7,7 @@ import { api } from '../api'
 import { useApp, usePlayer } from '../store'
 import type { Track } from '../types'
 import { cleanTitle } from '../util'
+import { mostrarEnGestor } from '../plataforma'
 
 // ------------------------------------------------------------------ estado del menú
 interface MenuState {
@@ -109,7 +110,7 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
 
       {one && <Item onClick={run(() => usePlayer.getState().play(one))} disabled={!one.online} hint={one.online ? undefined : 'El archivo no está disponible'}>Reproducir</Item>}
       {one && <Item onClick={run(() => app.select(one.id))}>Ver ficha</Item>}
-      {one && <Item onClick={run(async () => { await api.reveal(one.id) })} disabled={!one.online}>Mostrar en Finder</Item>}
+      {one && <Item onClick={run(async () => { await api.reveal(one.id) })} disabled={!one.online}>{mostrarEnGestor()}</Item>}
       <Sep />
 
       {(() => {

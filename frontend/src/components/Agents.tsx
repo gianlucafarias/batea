@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type AgentInfo, type AgentList } from '../api'
 import { useApp } from '../store'
+import { equipo } from '../plataforma'
 
 const STATUS: Record<AgentInfo['status'], { text: string; color: string }> = {
   on: { text: 'Conectado', color: 'var(--ok)' },
@@ -62,7 +63,7 @@ export function AgentsPanel() {
               <div className="faint" style={{ fontSize: 12 }}>No encontré instalados: {missing.map((a) => a.name).join(', ')}.</div>
             )}
             <div className="faint" style={{ fontSize: 12, lineHeight: 1.45 }}>
-              ChatGPT todavía no se puede conectar a programas de tu Mac.
+              ChatGPT todavía no se puede conectar a programas de tu {equipo()}.
             </div>
           </div>
         )}

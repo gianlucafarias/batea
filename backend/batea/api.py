@@ -1384,7 +1384,7 @@ def import_cues_xml(body: CuesXmlIn) -> dict:
 def refresh_cues() -> dict:
     """Lee las cues de rekordbox (de una copia de su base) para poder llevarlas intactas en el XML."""
     if not rbsync.rekordbox_available():
-        raise HTTPException(404, "No encontré rekordbox en esta Mac")
+        raise HTTPException(404, "No encontré rekordbox en esta PC" if plataforma.ES_WINDOWS else "No encontré rekordbox en esta Mac")
     rows = cues.read_rb_cues(rbsync.snapshot())
     with db.conn() as c:
         return cues.refresh_rb(c, rows)

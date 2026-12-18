@@ -9,6 +9,7 @@ import { SourcesNotice } from './Sources'
 import { UniverseSwitcher } from './Universe'
 import { useFluidHover } from '../lib/fluidHover'
 import { UpdatePill } from './UpdateCard'
+import { equipo } from '../plataforma'
 
 function Tree({ nodes, all, depth, showHidden, empty }: { nodes: Crate[]; all: Crate[]; depth: number; showHidden: boolean; empty: Set<number | string> }) {
   const { crateId, view, go, loadMeta } = useApp()
@@ -191,7 +192,7 @@ export function Sidebar() {
         ))}
 
         <div className="side-h">
-          <button className="eyebrow" onClick={() => setShowFolders(!showFolders)} title="Carpetas con música en tu Mac y tus discos">
+          <button className="eyebrow" onClick={() => setShowFolders(!showFolders)} title={`Carpetas con música en tu ${equipo()} y tus discos`}>
             Carpetas
           </button>
         </div>

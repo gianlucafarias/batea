@@ -5,6 +5,7 @@ import { esCasa, partes, topOf } from '../rutas'
 import { hasMusicWork, useApp } from '../store'
 import type { DiscoverState, FoundFolder } from '../types'
 import { IconAudio, IconCheck, IconCircleCheck, IconClock, IconDrive, IconFinder, IconFolder, IconLaptop, IconSearch, IconSync } from './icons'
+import { equipo } from '../plataforma'
 
 interface Group { top: string; count: number; analyzed: number; offline: number; pendingIds: number[]; folders: FoundFolder[] }
 
@@ -49,7 +50,7 @@ function Actions({ folder, offline, pendingIds, onIgnore }: { folder: string; of
     <>
       <span className="fm-st">
         {offline
-          ? <Pill tone="warn" icon={<IconDrive size={13} />} title={mac ? 'Algunos archivos ya no están en la Mac' : 'El disco no está conectado'}>{mac ? 'Faltan archivos' : 'Desconectado'}</Pill>
+          ? <Pill tone="warn" icon={<IconDrive size={13} />} title={mac ? `Algunos archivos ya no están en la ${equipo()}` : 'El disco no está conectado'}>{mac ? 'Faltan archivos' : 'Desconectado'}</Pill>
           : pendingIds.length > 0
             ? (
               <button className="btn sm" disabled={busy} title={busy ? 'Ya hay un análisis en curso' : undefined}
@@ -137,7 +138,7 @@ export function FoundMusic() {
         <h3>Carpetas</h3>
         <div style={{ flex: 1 }} />
         <button className="btn" onClick={pick}><IconFolder size={14} /> Traer una carpeta…</button>
-        <button className="btn primary" disabled={!!searching} onClick={() => search()} title="Busca temas de 2 minutos o más en tu Mac y tus discos. Saltea samples, loops y lo que ya está en tus programas."><IconSearch size={15} /> Buscar ahora</button>
+        <button className="btn primary" disabled={!!searching} onClick={() => search()} title={`Busca temas de 2 minutos o más en tu ${equipo()} y tus discos. Saltea samples, loops y lo que ya está en tus programas.`}><IconSearch size={15} /> Buscar ahora</button>
       </div>
       
       {searching ? (

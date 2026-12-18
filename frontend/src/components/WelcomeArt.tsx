@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { hash, keyColor } from '../util'
 import { Sleeve } from './bits'
 import { IconCheck, IconFolder, IconLink } from './icons'
+import { equipo } from '../plataforma'
 
 // ------------------------------------------------------------------ datos de las ilustraciones
 // Temas inventados: los sobres se generan solos con el color de la tonalidad, igual que en la app.
@@ -205,8 +206,8 @@ export function ArtUniverses() {
 
 export function ArtFolders() {
   const rows: [string, string, number, boolean][] = [
-    ['Tu Mac', 'Música › Nuevos', 42, false],
-    ['Tu Mac', 'Descargas › Promos', 18, false],
+    [`Tu ${equipo()}`, 'Música › Nuevos', 42, false],
+    [`Tu ${equipo()}`, 'Descargas › Promos', 18, false],
     ['MUSICA', 'SETS › 2026', 318, false],
     ['MUSICA', 'Samples', 0, true],
   ]

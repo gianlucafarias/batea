@@ -5,6 +5,7 @@ import { Pill } from '../meta'
 import type { EngineState } from './setEngine'
 import { fmtClock, mixesOnlyLength } from './setRows'
 import type { SetTimeline } from './setTime'
+import { atajo } from '../../plataforma'
 
 /** Tiempo transcurrido / total y en qué mezcla va: se actualiza por cuadro sin renderizar React. */
 function Clock({ tl, getTime, status }: { tl: SetTimeline; getTime: () => number; status: ReactNode }) {
@@ -42,7 +43,7 @@ const SHORTCUTS = [
   ['Inicio / Fin', 'Ir al principio o al final'],
   ['M  /  ⇧M', 'Que B entre donde está el cabezal (⇧: en la próxima frase)'],
   ['Enter', 'Abrir en «Probar mezcla» la mezcla que suena o la próxima'],
-  ['⌘Z', 'Deshacer el último cambio'],
+  [atajo('deshacer'), 'Deshacer el último cambio'],
   ['− / +', 'Alejar o acercar la línea del set'],
   ['Esc', 'Salir (frena el audio)'],
   ['Clic', 'Saltar a ese punto de la línea del set, de un deck o del gráfico'],

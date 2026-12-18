@@ -5,6 +5,7 @@ import logoSerato from '../assets/logos/serato.png'
 import logoTraktor from '../assets/logos/traktor.png'
 import { CORE_SOURCES, isActiveJob, isQueuedJob, legacyRekordbox, missingSource, pickSourcePath, sourceLabel, syncJobSource } from '../sources'
 import { spring, usePresence } from '../lib/motion'
+import { buscarEnTodo, equipo, pideAutorizacion } from '../plataforma'
 import { nombreElegida } from '../rutas'
 import { useApp } from '../store'
 import type { Job } from '../types'
@@ -47,7 +48,7 @@ const SLIDES: Slide[] = [
   { id: 'mix', eyebrow: 'Probar mezcla', title: 'Probá la mezcla antes de la noche.', body: 'Dos temas alineados por la grilla: elegís en qué compás entra el segundo y escuchás el cruce. Está en «Probar mezcla», o con la tecla M.', art: <ArtMix /> },
   { id: 'suggest', eyebrow: 'Qué poner después', title: 'Sugerencias que aprenden de cómo mezclás.', body: 'Combinan tono, BPM y energía con tu historial. Cada una te dice por qué aparece.', art: <ArtSuggest /> },
   { id: 'universes', eyebrow: 'Universos', title: 'Un universo para cada tipo de noche.', body: 'Limitá Batea a las playlists y carpetas que elijas: techno, cumbia, casamientos. No borra nada.', art: <ArtUniverses /> },
-  { id: 'found', eyebrow: 'Música nueva', title: 'También encuentra la música que no está en ningún programa.', body: 'Busca sola en tu Mac y en cada disco que conectes. El análisis lo hacés cuando quieras, de a un tema por vez.', art: <ArtFolders /> },
+  { id: 'found', eyebrow: 'Música nueva', title: 'También encuentra la música que no está en ningún programa.', body: `Busca sola en tu ${equipo()} y en cada disco que conectes. El análisis lo haces cuando quieras, de a un tema por vez.`, art: <ArtFolders /> },
   { id: 'ai', eyebrow: 'Con tu IA', title: 'Hablá con tu librería.', body: 'Conectá Claude, Codex o Cursor y preguntales por tus sesiones o pedile sets.', art: <ArtAI /> },
 ]
 
@@ -75,7 +76,7 @@ function cardStatus(source: LibrarySource): ReactNode {
   if (source.version) parts.push(`Versión ${source.version}`)
   if (source.detail) parts.push(source.detail)
   else if (source.track_count) parts.push(`${source.track_count.toLocaleString('es-AR')} temas`)
-  return <span className="su-pills">{(parts.length ? parts : ['Está en esta Mac']).map((p) => <Pill key={p} tone={parts.length ? 'neutral' : 'ok'}>{p}</Pill>)}</span>
+  return <span className="su-pills">{(parts.length ? parts : [`Está en esta ${equipo()}`]).map((p) => <Pill key={p} tone={parts.length ? 'neutral' : 'ok'}>{p}</Pill>)}</span>
 }
 
 /** Primera pantalla: solo la pregunta. Las diapositivas aparecen después, mientras se importa. */
@@ -144,7 +145,7 @@ function SetupScreen({ onStart, busy }: { onStart: (plan: SetupPlan) => void; bu
                     <span className="su-card-status">
                       {source.found
                         ? <>{cardStatus(source)}{source.app_running && <em>Está abierto. Batea ve lo último que guardaste.</em>}</>
-                        : <Pill tone="warn">No está en esta Mac</Pill>}
+                        : <Pill tone="warn">No está en esta {equipo()}</Pill>}
                     </span>
                     {info && <ul className="su-brings">{info.brings.map((b) => <li key={b}>{b}</li>)}</ul>}
                   </button>
@@ -159,15 +160,15 @@ function SetupScreen({ onStart, busy }: { onStart: (plan: SetupPlan) => void; bu
                 <span className="su-logo-box"><span className="su-logo-own"><IconFolder size={22} /> Tu música</span></span>
                 <span className="su-card-status">Temas que no cargaste en ningún programa</span>
                 <ul className="su-brings">
-                  <li>Busca en tu Mac, en tus discos o en una carpeta</li>
-                  <li>Batea calcula BPM, tono y energía cuando se lo pedís</li>
+                  <li>Busca en tu {equipo()}, en tus discos o en una carpeta</li>
+                  <li>Batea calcula BPM, tono y energía cuando se lo pides</li>
                 </ul>
               </button>
               {/* siempre visibles (la tarjeta no cambia de alto); apagadas hasta marcar la tarjeta */}
               <div className="su-card-choices" role="radiogroup" aria-label="Dónde buscar" aria-disabled={search === 'none'}>
-                <Option on={search === 'all'} disabled={locked} onSelect={() => setSearch('all')} title="Toda la Mac y los discos">macOS te va a pedir permiso. Batea solo lee.</Option>
+                <Option on={search === 'all'} disabled={locked} onSelect={() => setSearch('all')} title={buscarEnTodo().titulo}>{buscarEnTodo().detalle}</Option>
                 <Option on={search === 'folder'} disabled={locked} onSelect={() => (path ? setSearch('folder') : void pickFolder())} title="Solo una carpeta">
-                  {path ? <code title={path}>{nombreElegida(path)}</code> : 'Elegila vos.'}
+                  {path ? <code title={path}>{nombreElegida(path)}</code> : 'Elígela.'}
                 </Option>
                 <button className="wl-link su-card-extra" disabled={locked || !path || search !== 'folder'} style={{ visibility: path && search === 'folder' ? 'visible' : 'hidden' }} onClick={() => void pickFolder()}>Cambiar carpeta</button>
               </div>
@@ -315,7 +316,7 @@ function LoadingPanel({ load, plan, finish }: { load: Load; plan: SetupPlan; fin
           {sourceSteps.map(({ kind, job }) => <Step key={kind} job={job} done={done}>Leer {sourceLabel(kind)}</Step>)}
           {plan.search !== 'none' && <Step job={discover} done={done}>{plan.search === 'folder' ? 'Revisar la carpeta que elegiste' : 'Buscar tu música'}</Step>}
         </ul>
-        {active?.kind === 'discover' && plan.search === 'all' && <p className="wl-hint">Si macOS pide permiso para leer carpetas o discos, aceptá. Batea solo lee.</p>}
+        {pideAutorizacion() && active?.kind === 'discover' && plan.search === 'all' && <p className="wl-hint">Si macOS pide permiso para leer carpetas o discos, acepta. Batea solo lee.</p>}
       </div>
       <div className="wl-load-side">
         <div className="wl-count"><b className="num">{fmt(tracks)}</b><span>temas</span></div>

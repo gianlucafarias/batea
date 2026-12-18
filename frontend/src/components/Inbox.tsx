@@ -7,6 +7,7 @@ import { IconDrive, IconExport, IconList, IconMusic, IconSettings, IconSpark, Ic
 import { FoundMusic } from './FoundMusic'
 import { QualitySummaryCard } from './QualitySummary'
 import { ListView, sortTracks, type SortKey } from './ListView'
+import { equipo } from '../plataforma'
 
 export function Inbox() {
   const { status, jobs, trackJob, toast, libraryVersion, setExportOpen, setSourcesOpen } = useApp()
@@ -48,7 +49,7 @@ export function Inbox() {
               <button className="btn primary" disabled={!status?.rekordbox_found || jobs.some((j) => j.kind === 'sync' && j.status === 'running')} onClick={async () => trackJob(await api.sync())}>
                 <IconSync size={14} /> Sincronizar ahora
               </button>
-              <span className="muted note">{status?.rekordbox_found ? `Última: ${status.last_sync ? new Date(status.last_sync).toLocaleString('es-AR') : 'nunca'}` : 'No encontré rekordbox en esta Mac'}</span>
+              <span className="muted note">{status?.rekordbox_found ? `Última: ${status.last_sync ? new Date(status.last_sync).toLocaleString('es-AR') : 'nunca'}` : `No encontré rekordbox en esta ${equipo()}`}</span>
             </div>
           </div>
         )}

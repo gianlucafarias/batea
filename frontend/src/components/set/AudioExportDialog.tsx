@@ -5,6 +5,7 @@ import { fmtTime } from '../../util'
 import { Pill, Stat, Stats } from '../meta'
 import { exportAudio, exportBytes, trackLabel, type AudioExportSource, type ExportProgress, type ExportSettings } from './audioExport'
 import './audioExport.css'
+import { errorMostrarArchivo, mostrarEnGestor } from '../../plataforma'
 
 const PROFILES = {
   upload: { label: 'Para subir', format: 'wav', bits: 24, rate: 44100, limiter: true },
@@ -104,7 +105,7 @@ function AudioExportDialog({ source, onStart, onClose }: { source: AudioExportSo
   const reveal = async () => {
     if (!result) return
     try { await api.revealAudioExport(result.job) }
-    catch (exc) { setError(exc instanceof Error ? exc.message : 'No pude mostrar el archivo en Finder.') }
+    catch (exc) { setError(exc instanceof Error ? exc.message : errorMostrarArchivo()) }
   }
 
   const skipped = tl.skipped.flatMap((s) => {
@@ -141,7 +142,7 @@ function AudioExportDialog({ source, onStart, onClose }: { source: AudioExportSo
       </div>
       <div className="audio-export-actions">
         <button type="button" className="btn ghost" onClick={onClose}>Cerrar</button>
-        <button type="button" className="btn primary" onClick={() => void reveal()}>Mostrar en Finder</button>
+        <button type="button" className="btn primary" onClick={() => void reveal()}>{mostrarEnGestor()}</button>
       </div>
     </> : <form onSubmit={(e) => { e.preventDefault(); void go() }}>
       {(skipped.length > 0 || (source.kind === 'set' && tl.stretched.length > 0)) && <div className="audio-export-notice">

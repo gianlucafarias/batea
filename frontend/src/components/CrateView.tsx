@@ -16,6 +16,7 @@ import { SetChart } from './SetChart'
 import { Item, openContextMenu, Sep } from './ContextMenu'
 import { ListView, sortTracks, type PickFn, type SortKey } from './ListView'
 import { Wall } from './Wall'
+import { atajo, mostrarEnGestor } from '../plataforma'
 
 type Mode = 'dig' | 'wall' | 'list'
 
@@ -269,7 +270,7 @@ export function CrateView() {
           <Item onClick={run(() => listenQuality(sorted.filter((t) => t.online).map((t) => t.id), false, 'Todo al día: ningún archivo cambió'))}
             disabled={tracks === null} hint="Analiza los temas de esta lista que todavía no tienen nota de calidad">Revisar calidad</Item>
           <Item onClick={run(() => setExportOpen(true))} hint="Elegí a qué programa exportar las cajas">Exportar…</Item>
-          {dir && <Item onClick={run(() => api.revealFolder(dir.path))} disabled={dir.off} hint={dir.off ? 'El disco está desconectado' : dir.path}>Mostrar en Finder</Item>}
+          {dir && <Item onClick={run(() => api.revealFolder(dir.path))} disabled={dir.off} hint={dir.off ? 'El disco está desconectado' : dir.path}>{mostrarEnGestor()}</Item>}
           {editable && (
             <>
               <Sep />
@@ -286,7 +287,7 @@ export function CrateView() {
     <div className="crateview">
       <header className="viewhead">
         {backStack.length > 0 && (
-          <button className="btn ghost sm back-btn" onClick={goBack} title="Volver a donde estabas (⌘[)"><IconArrowLeft size={14} /> Volver</button>
+          <button className="btn ghost sm back-btn" onClick={goBack} title={`Volver a donde estabas (${atajo('volver')})`}><IconArrowLeft size={14} /> Volver</button>
         )}
         <div style={{ minWidth: 0 }}>
           {crate.kind !== 'user' && <div className="mrow" title={dir?.path}>
