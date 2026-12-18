@@ -116,7 +116,7 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
       {(() => {
         if (!local.length) {
           return <Item onClick={run(() => app.analyzeTracks([], qualityIds, { musicDisabledReason: musicDisabledReason(ts) }))} disabled={!qualityIds.length}
-            hint={qualityIds.length ? 'Revisá la calidad del archivo' : 'El archivo no está disponible'}>Analizar</Item>
+            hint={qualityIds.length ? 'Revisa la calidad del archivo' : 'El archivo no está disponible'}>Analizar</Item>
         }
         if (unanalyzed.length) {
           return <Item onClick={run(() => app.analyzeTracks(unanalyzed.map((t) => t.id), qualityIds))}>{n === 1 ? 'Analizar' : `Analizar ${unanalyzed.length} sin analizar`}</Item>
@@ -145,7 +145,7 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
 
       <Item sub={
         <>
-          {userCrates.length === 0 && <div className="cm-note">Todavía no tenés cajas</div>}
+          {userCrates.length === 0 && <div className="cm-note">Todavía no tienes cajas</div>}
           {userCrates.map((c) => <Item key={c.id} onClick={run(() => addTo(c.id, c.name))}>{c.name}</Item>)}
           <Sep />
           <Item onClick={run(async () => {
@@ -161,7 +161,7 @@ function TrackMenuItems({ menu, close }: { menu: NonNullable<MenuState['menu']>;
 
       {one && <Item onClick={run(compatibles)} disabled={!one.key && !one.bpm} hint="Temas de toda la colección con tono compatible y BPM parecido">Buscar compatibles para mezclar</Item>}
       {one && <Item onClick={run(() => app.setCueEditor(one.id))} hint="Hot cues, memory cues y loops">Editar cues…</Item>}
-      {one && <Item onClick={run(() => app.openMixPicker(one.id))} hint="Elegí con qué tema">Probar mezcla</Item>}
+      {one && <Item onClick={run(() => app.openMixPicker(one.id))} hint="Elige con qué tema">Probar mezcla</Item>}
       {n === 2 && <Item onClick={run(() => app.openMix(ids[0], ids[1]))}>Probar mezcla</Item>}
       {mixWith && one && <Item onClick={run(() => app.openMix(mixWith.id, one.id))} hint={`Con “${cleanTitle(mixWith.title)}”`}>Probar mezcla con el que suena</Item>}
       <Item onClick={run(async () => { await api.batch(ids, { reviewed: true }); await refresh(); app.toast(n === 1 ? 'Marcado como revisado' : `${n} marcados como revisados`) })}

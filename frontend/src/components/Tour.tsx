@@ -12,27 +12,27 @@ interface Step { target?: string; title: string; body: string; openTrack?: boole
 const STEPS: Step[] = [
   {
     title: 'Bienvenido a Batea',
-    body: 'Armá sets con tu librería de rekordbox, Traktor o Serato: ordená tu música, mirá qué va después y probá la mezcla. Nunca la modifica.',
+    body: 'Arma sets con tu librería de rekordbox, Traktor o Serato: ordena tu música, mira qué va después y prueba la mezcla. Nunca la modifica.',
   },
   {
     target: 'nav-home',
     title: 'Bateas: tus cajas de discos',
-    body: 'Tus playlists y carpetas, como cajas para revolver. También podés crear las tuyas.',
+    body: 'Tus playlists y carpetas, como cajas para revolver. También puedes crear las tuyas.',
   },
   {
     target: 'universe',
     title: 'Universo: tu estilo',
-    body: 'Si tenés géneros que no mezclás (techno, cumbia…), elegí un universo: todo Batea mira solo esa música.',
+    body: 'Si tienes géneros que no mezclas (techno, cumbia…), elige un universo: todo Batea mira solo esa música.',
   },
   {
     target: 'nav-map',
     title: 'Mapa',
-    body: 'Cada punto es un tema. Los que tocaste seguidos quedan cerca. Con la rueda Camelot buscás por tono.',
+    body: 'Cada punto es un tema. Los que tocaste seguidos quedan cerca. Con la rueda Camelot buscas por tono.',
   },
   {
     target: 'nav-tagger',
     title: 'Etiquetar',
-    body: 'Clasificá con el teclado: momento del set, vibra, voces. Más etiquetas, mejores sugerencias.',
+    body: 'Clasifica con el teclado: momento del set, vibra, voces. Más etiquetas, mejores sugerencias.',
   },
   {
     target: 'nav-inbox',
@@ -47,7 +47,7 @@ const STEPS: Step[] = [
   },
   {
     title: 'Probar mezcla',
-    body: '"Probar mezcla" (o la tecla M): elegís el tema que entra, lo ubicás en la grilla y escuchás la transición.',
+    body: '"Probar mezcla" (o la tecla M): eliges el tema que entra, lo ubicas en la grilla y escuchas la transición.',
   },
   {
     target: 'settings',
@@ -57,7 +57,7 @@ const STEPS: Step[] = [
   {
     target: 'export',
     title: 'Exportar',
-    body: 'Llevá tus cajas a rekordbox, Traktor o Serato. El botón Ayuda repite este recorrido.',
+    body: 'Lleva tus cajas a rekordbox, Traktor o Serato. El botón Ayuda repite este recorrido.',
   },
 ]
 

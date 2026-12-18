@@ -7,7 +7,7 @@ export function PrefsPanel() {
     <div className="prefs">
       <section className="prefs-sec">
         <h3>Cómo mostrar la tonalidad</h3>
-        <p className="muted">Elegí la del programa que usás.</p>
+        <p className="muted">Elige la del programa que usas.</p>
         <div className="prefs-opts" role="radiogroup" aria-label="Notación de tonalidad">
           {NOTATIONS.map((n) => (
             <button key={n.id} role="radio" aria-checked={notation === n.id} className={`prefs-opt${notation === n.id ? ' on' : ''}`} onClick={() => setNotation(n.id)}>

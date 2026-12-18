@@ -152,7 +152,7 @@ export function QualityCard({ trackId, online }: { trackId: number; online: bool
     return (
       <div className="section">
         <div className="section-h"><span className="eyebrow">Calidad para el club</span></div>
-        <span className="faint" style={{ fontSize: 12 }}>{online ? 'No pude leer el archivo.' : 'Conectá el disco para ver la calidad.'}</span>
+        <span className="faint" style={{ fontSize: 12 }}>{online ? 'No pude leer el archivo.' : 'Conecta el disco para ver la calidad.'}</span>
       </div>
     )
   }

@@ -5,6 +5,7 @@ import { spring, usePresence } from '../lib/motion'
 import { CORE_SOURCES, sourceLabel } from '../sources'
 import { useApp } from '../store'
 import type { Filters, Tag } from '../types'
+import { limitarRango } from '../lib/rango'
 import { keyColor, ROLE_CATEGORIES } from '../util'
 import { allNotations, formatKey, useKeyNotation } from '../lib/keyNotation'
 import { IconFilter, IconSearch, IconX } from './icons'
@@ -22,16 +23,32 @@ export function groupTags(tags: Tag[]): [string, Tag[]][] {
   return [...m.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]))
 }
 
+function NumInput({ ariaLabel, min, max, step, placeholder, value, onCommit }: {
+  ariaLabel: string; min: number; max: number; step?: number; placeholder: string; value: number | undefined; onCommit: (v: number | undefined) => void
+}) {
+  // Mientras se escribe se guarda el texto tal cual; los límites se aplican al salir del campo o con Enter.
+  const [draft, setDraft] = useState(value === undefined ? '' : String(value))
+  useEffect(() => { setDraft(value === undefined ? '' : String(value)) }, [value])
+  const commit = () => {
+    const v = limitarRango(draft, min, max)
+    setDraft(v === undefined ? '' : String(v))
+    if (v !== value) onCommit(v)
+  }
+  return (
+    <input className="input num" type="number" step={step} placeholder={placeholder} aria-label={ariaLabel} value={draft}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit() }} />
+  )
+}
+
 function NumRange({ label, min, max, step, value, onChange, placeholder }: {
   label: string; min: number; max: number; step?: number; value: [number | undefined, number | undefined]
   onChange: (v: [number | undefined, number | undefined]) => void; placeholder: [string, string]
 }) {
-  const parse = (s: string) => (s === '' ? undefined : Math.max(min, Math.min(max, Number(s))))
   return (
     <div className="range-row">
       <span className="eyebrow">{label}</span>
-      <input className="input num" type="number" step={step} placeholder={placeholder[0]} value={value[0] ?? ''} onChange={(e) => onChange([parse(e.target.value), value[1]])} />
-      <input className="input num" type="number" step={step} placeholder={placeholder[1]} value={value[1] ?? ''} onChange={(e) => onChange([value[0], parse(e.target.value)])} />
+      <NumInput ariaLabel={`${label} desde`} min={min} max={max} step={step} placeholder={placeholder[0]} value={value[0]} onCommit={(v) => onChange([v, value[1]])} />
+      <NumInput ariaLabel={`${label} hasta`} min={min} max={max} step={step} placeholder={placeholder[1]} value={value[1]} onCommit={(v) => onChange([value[0], v])} />
     </div>
   )
 }

@@ -388,7 +388,7 @@ export function MapView({ scope, setScope, onMode }: Props) {
           <div className="sub">{data ? <HeadMeta><Chip icon={<IconList size={13} />} n={pts.length.toLocaleString('es-AR')} unit={pts.length === 1 ? 'tema' : 'temas'} /></HeadMeta> : 'Cargando…'}</div>
         </div>
         <div className="spacer" />
-        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Arrastrá para girar · rueda para acercar · click derecho para mover · ⇧ + arrastrar para seleccionar · doble click en un tema para escucharlo">?</button>
+        <button className="btn ghost sm icon help-btn" aria-label="Cómo se usa" title="Arrastra para girar · rueda para acercar · clic derecho para mover · ⇧ + arrastrar para seleccionar · doble clic en un tema para escucharlo">?</button>
         <select className="input" value={scope} onChange={(e) => { setScope(e.target.value); select(null) }} style={{ maxWidth: 240 }}>
           {scopes.map((c) => <option key={c.id} value={String(c.id)}>{c.name}{c.count ? ` (${c.count})` : ''}</option>)}
         </select>
@@ -413,7 +413,7 @@ export function MapView({ scope, setScope, onMode }: Props) {
             {tags.filter((t) => t.count > 0).map((t) => <option key={t.id} value={t.id}>{t.category}: {t.name} ({t.count})</option>)}
           </select>
           <button className={`btn sm${spin ? ' primary' : ''}`} onClick={() => setSpin(!spin)} title="Que gire solo, despacio">Girar</button>
-          <button className="btn ghost sm" onClick={fit} title="Ver todo (o doble click en el fondo)">Encuadrar</button>
+          <button className="btn ghost sm" onClick={fit} title="Ver todo (o doble clic en el fondo)">Encuadrar</button>
           <div className="map3-search">
             <input className="input" placeholder="Buscar y volar a un tema…" value={query} onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { select(results[0][0]); setQuery('') } if (e.key === 'Escape') setQuery('') }} />

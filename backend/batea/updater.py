@@ -192,7 +192,7 @@ def start_install() -> dict:
     """Empieza a bajar e instalar la versión que anuncia GitHub. Un solo intento a la vez."""
     info = updates.check()
     if not info.get("update_available"):
-        raise ValueError("Ya tenés la última versión")
+        raise ValueError("Ya tienes la última versión")
     if demo():
         with _lock:
             if _state["state"] in ("downloading", "verifying", "staging"):
@@ -206,7 +206,7 @@ def start_install() -> dict:
     ok, why = can_install()
     url = info.get("download")
     if not ok or not url or not str(url).startswith(updates.ALLOWED_PREFIX):
-        _set(state="error", manual=True, error="Esta copia de Batea no se puede actualizar sola: bajá la versión nueva a mano.")
+        _set(state="error", manual=True, error="Esta copia de Batea no se puede actualizar sola: descarga la versión nueva a mano.")
         return snapshot()
     with _lock:
         if _state["state"] in ("downloading", "verifying", "staging"):

@@ -14,19 +14,20 @@ const STATUS: Record<AgentInfo['status'], { text: string; color: string }> = {
 export function AgentsPanel() {
   const { toast } = useApp()
   const [list, setList] = useState<AgentList | null>(null)
+  const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null)
   const [showManual, setShowManual] = useState(false)
 
   useEffect(() => {
-    api.agents().then(setList).catch((e) => toast((e as Error).message, 'error'))
+    api.agents().then(setList).catch((e) => { setFailed(true); toast((e as Error).message, 'error') })
   }, [toast])
 
   const change = async (a: AgentInfo, connected: boolean) => {
     setBusy(a.id)
     try {
       setList(await api.setAgent(a.id, connected))
-      toast(connected ? `Conectada a ${a.name}. Abrí una conversación nueva.` : `Desconectada de ${a.name}`)
+      toast(connected ? `Conectada a ${a.name}. Abre una conversación nueva.` : `Desconectada de ${a.name}`)
     } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(null) }
   }
 
@@ -36,9 +37,9 @@ export function AgentsPanel() {
 
   return (
     <div className="settings-agents">
-        <p className="muted" style={{ margin: 0 }}>Preguntale por tu librería o pedile sets. Solo lee y crea cajas.</p>
+        <p className="muted" style={{ margin: 0 }}>Pregúntale por tu librería o pídele sets. Solo lee y crea cajas.</p>
 
-        {!list ? <div className="muted">Buscando agentes instalados…</div> : (
+        {!list ? <div className="muted">{failed ? 'No se pudieron consultar los agentes' : 'Buscando agentes instalados…'}</div> : (
           <div className="agent-list">
             {installed.map((a) => {
               const st = STATUS[a.status]
@@ -71,7 +72,7 @@ export function AgentsPanel() {
         {test && <div style={{ fontSize: 13, color: test.ok ? 'var(--ok)' : 'var(--danger)' }}>{test.message}</div>}
         {showManual && (
           <div style={{ display: 'grid', gap: 6 }}>
-            <div className="muted" style={{ fontSize: 12.5 }}>Para otro agente con MCP, pegá esto en su configuración:</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>Para otro agente con MCP, pega esto en su configuración:</div>
             <pre className="mono" style={{ margin: 0, fontSize: 11, background: 'var(--bg-2)', border: '1px solid var(--line)', borderRadius: 8, padding: 10, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{manual}</pre>
           </div>
         )}

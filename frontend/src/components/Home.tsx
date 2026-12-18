@@ -12,8 +12,8 @@ import { IconChevron, IconExport, IconFolder, IconFolderPlus, IconList, IconPlus
 type Previews = Awaited<ReturnType<typeof api.previews>>
 
 const EXPORT_LABEL = {
-  never: { text: 'sin exportar', title: 'Todavía no está en rekordbox: exportala para pasarla' },
-  stale: { text: 'con cambios', title: 'Cambió después de la última exportación: volvé a exportarla' },
+  never: { text: 'sin exportar', title: 'Todavía no está en rekordbox: expórtala para pasarla' },
+  stale: { text: 'con cambios', title: 'Cambió después de la última exportación: vuelve a exportarla' },
   done: { text: 'exportada', title: 'Ya la exportaste a rekordbox tal como está' },
 } as const
 
@@ -178,7 +178,7 @@ function Shelf({ id, title, count, collapsed, onToggle, onHeaderMenu, onAdd, hin
           {count != null && <span className="cnt">{count}</span>}
         </button>
         <div className="spacer" style={{ flex: 1 }} />
-        {onAdd && <button className="btn ghost sm icon shelf-add" title="Crear acá" aria-label={`Crear en ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onAdd({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }) }}><IconPlus size={14} /></button>}
+        {onAdd && <button className="btn ghost sm icon shelf-add" title="Crear aquí" aria-label={`Crear en ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onAdd({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }) }}><IconPlus size={14} /></button>}
       </div>
       <div className="shelf-body" inert={collapsed || undefined}>
         <div className="shelf-inner">
@@ -279,7 +279,7 @@ export function Home() {
   const hide = async (c: Crate, hidden: boolean) => {
     await api.patchCrate(c.id, { hidden })
     await loadMeta()
-    toast(hidden ? `“${c.name}” ya no se ve acá` : `“${c.name}” vuelve a verse`, 'ok',
+    toast(hidden ? `“${c.name}” ya no se ve aquí` : `“${c.name}” vuelve a verse`, 'ok',
       hidden ? { label: 'Deshacer', run: () => { void api.patchCrate(c.id, { hidden: false }).then(loadMeta) } } : undefined)
   }
   const move = async (c: Crate, parent: number | null) => { await api.patchCrate(c.id, { parent_id: parent }); await loadMeta() }
@@ -298,7 +298,7 @@ export function Home() {
       return (
         <>
           <Item onClick={run(() => go('crate', String(c.id)))}>Abrir</Item>
-          {exportable && <Item onClick={run(() => setExportOpen(true, [String(c.id)]))} hint="Elegí a qué programa pasarla">Exportar…</Item>}
+          {exportable && <Item onClick={run(() => setExportOpen(true, [String(c.id)]))} hint="Elige a qué programa pasarla">Exportar…</Item>}
           {db && c.kind !== 'folder' && (
             <Item onClick={run(async () => { const { id } = await api.duplicateCrate(c.id); await loadMeta(); toast(`Copia creada: “${c.name} (copia)”`); go('crate', String(id)) })}
               hint="Sirve para armar tu versión sin tocar la original">Duplicar como caja mía</Item>
@@ -307,7 +307,7 @@ export function Home() {
             <Item onClick={run(async () => {
               const name = await askText('Nuevo nombre', c.name)
               if (name && name !== c.name) { await api.patchCrate(c.id, { name }); await loadMeta() }
-            })} disabled={!own} hint={own ? undefined : `Se renombra en ${program ? sourceLabel(program) : 'su programa'}; duplicala para tener una tuya`}>Renombrar…</Item>
+            })} disabled={!own} hint={own ? undefined : `Se renombra en ${program ? sourceLabel(program) : 'su programa'}; duplícala para tener una tuya`}>Renombrar…</Item>
           )}
           {db && own && (
             <Item sub={
@@ -357,7 +357,7 @@ export function Home() {
       const run = (fn: () => Promise<unknown> | void) => async () => { close(); try { await fn() } catch (err) { toast((err as Error).message, 'error') } }
       return (
         <>
-          <Item onClick={run(() => newCrate(f.id as number))}>Caja nueva acá…</Item>
+          <Item onClick={run(() => newCrate(f.id as number))}>Caja nueva aquí…</Item>
           <Item onClick={run(() => toggle(key))}>{collapsed.has(key) ? 'Desplegar' : 'Encoger'}</Item>
           <Item onClick={run(() => setExportOpen(true, [String(f.id)]))} hint="Se exporta con sus cajas adentro">Exportar la carpeta…</Item>
           <Sep />
@@ -395,9 +395,9 @@ export function Home() {
       <div className="home">
         <div className="empty" style={{ marginTop: 80 }}>
           <h3>Batea está vacía</h3>
-          <p>{status.sources ? 'Traé tu librería o una carpeta con música.' : status.rekordbox_found
-            ? 'Traé tu librería o una carpeta con música.'
-            : 'No encontré rekordbox. Traé una carpeta con música.'}</p>
+          <p>{status.sources ? 'Trae tu librería o una carpeta con música.' : status.rekordbox_found
+            ? 'Trae tu librería o una carpeta con música.'
+            : 'No encontré rekordbox. Trae una carpeta con música.'}</p>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             {status.sources ? <button className="btn primary" onClick={() => setSourcesOpen(true)}>Ver programas</button>
               : status.rekordbox_found && <button className="btn primary" onClick={async () => trackJob(await api.sync())}><IconSync size={14} /> Importar rekordbox</button>}
@@ -435,7 +435,7 @@ export function Home() {
             onHeaderMenu={folder ? folderMenu(folder, key, list) : addMenu(null)}
             onAdd={folder ? addMenu(folder) : undefined} crates={list} previews={previews} onReorder={saveOrder} menuFor={crateMenu(list)}
             empty={folder && !list.length ? (
-              <button className="crate-new" onClick={() => void guard(() => newCrate(folder.id as number))()}><IconPlus size={16} /> Caja nueva acá</button>
+              <button className="crate-new" onClick={() => void guard(() => newCrate(folder.id as number))()}><IconPlus size={16} /> Caja nueva aquí</button>
             ) : undefined} />
         ))}
         {lastSessions.length > 0 && (

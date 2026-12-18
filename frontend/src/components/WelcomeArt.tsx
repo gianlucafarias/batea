@@ -228,7 +228,7 @@ export function ArtFolders() {
 export function ArtAI() {
   return (
     <div className="wl-chat">
-      <div className="b me">Armame un set de una hora para el sábado, que arranque suave y suba.</div>
+      <div className="b me">Ármame un set de una hora para el sábado, que arranque suave y suba.</div>
       <div className="b ai">
         <p>Listo, 14 temas. Arranca en 118 BPM y cierra en 128:</p>
         <ol>

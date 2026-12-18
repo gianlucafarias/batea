@@ -195,7 +195,7 @@ function TraktorLive() {
     <div className="traktor-live">
       <p>Traktor avisa qué suena por <b>Broadcasting</b>. Solo viaja el nombre del tema, dentro de tu {equipo()}.</p>
       <ol className="traktor-live-steps">
-        <li>En Traktor, abrí <b>Preferences → Broadcasting</b> y completá estos datos:</li>
+        <li>En Traktor, abre <b>Preferences → Broadcasting</b> y completa estos datos:</li>
       </ol>
       <dl className="traktor-live-fields">
         {fields.map(([name, value]) => (
@@ -209,7 +209,7 @@ function TraktorLive() {
         ))}
       </dl>
       <ol className="traktor-live-steps" start={2}>
-        <li>Prendé Broadcasting (la antena, arriba a la derecha) en cada sesión.</li>
+        <li>Activa Broadcasting (la antena, arriba a la derecha) en cada sesión.</li>
       </ol>
       <div role="status" className={error ? 'traktor-live-error' : 'muted'}>
         <div>{error || (connected ? 'Conectado con Traktor' : 'Esperando a Traktor…')}</div>

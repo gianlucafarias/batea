@@ -60,7 +60,7 @@ export function Inbox() {
               <h3>Mejorar de a poco</h3>
               <HeadMeta><Chip icon={<IconList size={13} />} n={grad.pending.toLocaleString('es-AR')} unit={grad.pending === 1 ? 'tema con onda y grilla viejas' : 'temas con onda y grilla viejas'} /></HeadMeta>
             </div>
-            <p>De a un tema, en segundo plano. Podés dejarlo prendido.</p>
+            <p>De a un tema, en segundo plano. Puedes dejarlo activado.</p>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               {!gradJob && <button className="btn" disabled={!grad.online} onClick={async () => { try { trackJob(await api.gradualStart()); setTimeout(refresh, 600) } catch (e) { toast((e as Error).message, 'error') } }}>Mejorar de a poco</button>}
               {gradJob && <button className="btn" onClick={async () => { await (grad.paused ? api.gradualResume() : api.gradualPause()); refresh() }}>{grad.paused ? 'Seguir' : 'Pausar'}</button>}

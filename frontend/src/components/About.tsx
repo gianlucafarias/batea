@@ -71,7 +71,7 @@ export function AboutPanel() {
         </div>
         {update?.update_available ? (
           <>
-            <p className="about-line">Hay una versión nueva: <b className="num">{update.latest}</b>. Tenés la {update.current}.</p>
+            <p className="about-line">Hay una versión nueva: <b className="num">{update.latest}</b>. Tienes la {update.current}.</p>
             {update.notes && <p className="muted" style={{ margin: 0, whiteSpace: 'pre-line', fontSize: 12.5, lineHeight: 1.5 }}>{update.notes}</p>}
             <div className="about-install">
               {up.st.state === 'idle' && (update.can_install
@@ -79,12 +79,12 @@ export function AboutPanel() {
                 : <button className="btn primary sm" onClick={up.manual}>Descargar la {update.latest}</button>)}
               {up.st.state === 'downloading' && <><div className="uc-bar" style={{ flex: 1 }}><i style={{ width: `${Math.round(up.st.progress * 100)}%` }} /></div><span className="muted num">{Math.round(up.st.progress * 100)} %</span></>}
               {(up.st.state === 'verifying' || up.st.state === 'staging') && <><div className="uc-bar indeterminate" style={{ flex: 1 }}><i /></div><span className="muted">Instalando…</span></>}
-              {up.st.state === 'ready' && <><span className="about-line" style={{ flex: 1 }}><b>Actualización lista.</b> Reiniciá para instalarla.</span><button className="btn primary sm" disabled={up.restarting} onClick={() => void up.restart()}>{up.restarting ? 'Reiniciando…' : 'Reiniciar ahora'}</button></>}
+              {up.st.state === 'ready' && <><span className="about-line" style={{ flex: 1 }}><b>Actualización lista.</b> Reinicia para instalarla.</span><button className="btn primary sm" disabled={up.restarting} onClick={() => void up.restart()}>{up.restarting ? 'Reiniciando…' : 'Reiniciar ahora'}</button></>}
               {up.st.state === 'error' && <><span className="about-line" style={{ flex: 1, color: 'var(--accent)' }}>{up.st.error}</span><button className="btn primary sm" onClick={up.manual}>Descargar a mano</button></>}
             </div>
           </>
         ) : offline ? (
-          <p className="about-line">No pude conectarme para comprobarlo. Probá de nuevo con internet.</p>
+          <p className="about-line">No pude conectarme para comprobarlo. Prueba de nuevo con internet.</p>
         ) : update?.latest ? (
           <p className="about-line">{checked || last ? 'Estás al día.' : 'Todavía no se comprobó.'}</p>
         ) : (

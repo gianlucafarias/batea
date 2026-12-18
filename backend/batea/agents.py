@@ -208,9 +208,9 @@ def set_connected(agent_id: str, on: bool) -> dict:
     if a is None:
         raise KeyError(agent_id)
     if on and runtime.translocated():
-        raise RuntimeError("Mové Batea a la carpeta Aplicaciones, cerrala y volvé a abrirla; recién ahí se puede conectar")
+        raise RuntimeError("Mueve Batea a la carpeta Aplicaciones, ciérrala y vuelve a abrirla; recién ahí se puede conectar")
     if on and not ready():
-        raise RuntimeError("Falta el entorno de Python de Batea: corré scripts/make_app.sh")
+        raise RuntimeError("Falta el entorno de Python de Batea: ejecuta scripts/make_app.sh")
     a["set"](on)
     return listing()
 

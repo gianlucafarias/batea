@@ -53,3 +53,10 @@ test('atajo de Volver: ⌘[ en Mac, Alt+← en Windows, y no se cruzan', () => {
   assert.equal(P.esAtajoVolver(tecla('ArrowLeft', { altKey: true }), 'windows'), true)
   assert.equal(P.esAtajoVolver(tecla('ArrowLeft'), 'windows'), false)
 })
+
+test('la ruta del registro y los avisos de «mostrar» siguen a la plataforma', () => {
+  assert.equal(P.rutaLog('mac'), '~/Library/Logs/Batea.log')
+  assert.equal(P.rutaLog('windows'), '%LOCALAPPDATA%\\Batea\\Logs\\Batea.log')
+  assert.equal(P.errorMostrarCarpeta('mac'), 'No pude mostrar la carpeta en Finder.')
+  assert.equal(P.errorMostrarCarpeta('windows'), 'No pude mostrar la carpeta en el Explorador.')
+})

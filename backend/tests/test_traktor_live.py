@@ -260,7 +260,7 @@ class TraktorOpenFilesTests(unittest.TestCase):
             one = nowplaying_traktor.read(c)
             self.assertEqual([ref.path for ref in one.loaded], [second, first])
             self.assertIsNone(one.now)
-            self.assertEqual(one.note, "Activá Broadcasting en Traktor para saber qué suena")
+            self.assertEqual(one.note, "Activa Broadcasting en Traktor para saber qué suena")
             output = f"n{second}\nn{third}\n"
             clock.monotonic.return_value, clock.time.return_value = 11.9, 101.9
             self.assertEqual(nowplaying_traktor.read(c).loaded, one.loaded)

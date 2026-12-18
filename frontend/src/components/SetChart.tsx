@@ -521,11 +521,11 @@ function SuggestList({ state, tracks, notation, onClose, onInsert, onReplace, on
         <b>{label}</b>
         <span className="muted">{state.items ? '' : 'Buscando…'}</span>
         <span className="grow" />
-        {!editable && onDuplicate && <button className="btn ghost sm" onClick={onDuplicate} title="Esta lista no se edita acá">Hacer una copia editable</button>}
+        {!editable && onDuplicate && <button className="btn ghost sm" onClick={onDuplicate} title="Esta lista no se edita aquí">Hacer una copia editable</button>}
         <button className="btn ghost sm" onClick={onClose}>Cerrar</button>
       </div>
       {state.error && <p className="muted">{state.error}</p>}
-      {state.items && !state.items.length && !state.error && <p className="muted">No encontré temas que entren bien. Probá con otro universo.</p>}
+      {state.items && !state.items.length && !state.error && <p className="muted">No encontré temas que entren bien. Prueba con otro universo.</p>}
       {state.items && state.items.length > 0 && (
         <ul>
           {state.items.map((s) => (
@@ -543,7 +543,7 @@ function SuggestList({ state, tracks, notation, onClose, onInsert, onReplace, on
                 {s.why.length > 0 && <div className="tpm" title={s.why.join(', ')}>{s.why.slice(0, 2).map((w) => <Pill sm key={w}>{w}</Pill>)}</div>}
               </div>
               {a && s.track.online && a.online && <button className="btn ghost sm" onClick={() => openMix(a.id, s.id)} title="Probar cómo entra después del anterior"><IconMix size={13} /> Probar</button>}
-              {editable && <button className="btn sm" disabled={busy != null} onClick={() => use(s)}>{state.mode === 'bridge' ? 'Agregar acá' : 'Cambiar'}</button>}
+              {editable && <button className="btn sm" disabled={busy != null} onClick={() => use(s)}>{state.mode === 'bridge' ? 'Agregar aquí' : 'Cambiar'}</button>}
             </li>
           ))}
         </ul>

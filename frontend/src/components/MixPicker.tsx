@@ -8,6 +8,8 @@ import { KeyBadge, Sleeve } from './bits'
 import { IconSearch } from './icons'
 import { HoverList } from '../lib/fluidHover'
 import { spring, usePresence } from '../lib/motion'
+import { useDialog } from '../lib/useDialog'
+import { moverIndice } from '../lib/indice'
 import { plainReason } from './TrackPanel'
 import '../mixpicker.css'
 
@@ -44,6 +46,7 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
   useEffect(() => {
     if (term.length < 2) { setFound(null); return }
     let alive = true
+    setFound(null)
     const t = setTimeout(() => {
       api.tracks('all', { q: term }).then((r) => { if (alive) setFound(r) }).catch(() => { if (alive) setFound([]) })
     }, 180)
@@ -71,10 +74,11 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
     listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [active, kbd])
 
+  const dialogRef = useDialog<HTMLDivElement>(onClose)
+
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setKbd(true); setCur(Math.min(active + 1, flat.length - 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setKbd(true); setCur(Math.max(active - 1, 0)) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (flat.length) { setKbd(true); setCur(moverIndice(active, 1, flat.length)) } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (flat.length) { setKbd(true); setCur(moverIndice(active, -1, flat.length)) } }
     else if (e.key === 'Enter' && flat[active]) { e.preventDefault(); onPick(flat[active].track.id) }
   }
 
@@ -82,14 +86,14 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
   let n = 0
   return (
     <div className={`modal-bg${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal mixpicker" role="dialog" aria-label="Probar mezcla" onKeyDown={onKey}>
+      <div className="modal mixpicker" role="dialog" aria-modal="true" aria-label="Probar mezcla" ref={dialogRef} onKeyDown={onKey}>
         <div className="mp-head">
           <h2>Probar mezcla</h2>
           {source && <div className="muted note ellipsis"><b>{cleanTitle(source.title)}</b>{source.artist ? <span className="tpm-i">{source.artist}</span> : null}</div>}
         </div>
         <div className="mp-search">
           <IconSearch size={14} />
-          <input className="input" autoFocus placeholder="Buscar un tema" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" data-autofocus placeholder="Buscar un tema" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="mp-list" ref={listRef} data-kbd={kbd || undefined} onMouseMove={() => kbd && setKbd(false)}>
           {sections.map((s, si) => (
@@ -114,7 +118,7 @@ export function MixPicker({ a, exclude, onPick, onClose, closing }: {
               </HoverList>
             </div>
           ))}
-          {!flat.length && <div className="faint mp-empty">{loading ? 'Buscando…' : searching ? 'Sin resultados' : 'Todavía no hay sugerencias. Buscá un tema.'}</div>}
+          {!flat.length && <div className="faint mp-empty">{loading ? 'Buscando…' : searching ? 'Sin resultados' : 'Todavía no hay sugerencias. Busca un tema.'}</div>}
         </div>
       </div>
     </div>

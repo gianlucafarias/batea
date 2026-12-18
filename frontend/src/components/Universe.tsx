@@ -72,6 +72,8 @@ export function UniverseEditor() {
   const [name, setName] = useState('')
   const [open, setOpen] = useState<Set<number>>(new Set())
   const [count, setCount] = useState<number | null>(null)
+  const [countError, setCountError] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [q, setQ] = useState('')
   const [ue, closing] = usePresence(universeEditor, spring.slow.exit)
   const dialog = useDialog(() => setUniverseEditor(null))
@@ -79,18 +81,27 @@ export function UniverseEditor() {
 
   useEffect(() => {
     if (!universeEditor) return
-    api.universeEditor().then(setCrates).catch(() => {})
+    let alive = true
+    setCrates([])
+    setLoadError(false)
+    api.universeEditor().then((c) => { if (alive) setCrates(c) }).catch(() => { if (alive) setLoadError(true) })
     setSel(new Set(editing?.crate_ids ?? []))
     setName(editing?.name ?? '')
     setQ('')
     setOpen(new Set())
+    return () => { alive = false }
   }, [universeEditor]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!universeEditor) return
     const ids = [...sel]
-    const t = setTimeout(() => { api.universeCount(ids).then((r) => setCount(r.count)).catch(() => {}) }, 150)
-    return () => clearTimeout(t)
+    let alive = true
+    setCount(null)
+    setCountError(false)
+    const t = setTimeout(() => {
+      api.universeCount(ids).then((r) => { if (alive) setCount(r.count) }).catch(() => { if (alive) setCountError(true) })
+    }, 150)
+    return () => { alive = false; clearTimeout(t) }
   }, [sel, universeEditor])
 
   const kids = useMemo(() => {
@@ -177,19 +188,19 @@ export function UniverseEditor() {
         <div>
           <h2 id="universe-t">{editing ? 'Editar universo' : 'Nuevo universo'}</h2>
           <p className="muted" style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
-            Elegí las playlists y carpetas de este universo. Bateas, mapa y sugerencias solo muestran esos temas.
+            Elige las playlists y carpetas de este universo. Bateas, mapa y sugerencias solo muestran esos temas.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <input className="input" style={{ flex: 1 }} placeholder="Nombre (ej: Techno)" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
-          <input className="input" style={{ width: 190 }} placeholder="Buscar playlist…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" style={{ flex: 1 }} placeholder="Nombre (ej: Techno)" aria-label="Nombre del universo" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
+          <input className="input" style={{ width: 190 }} placeholder="Buscar playlist…" aria-label="Buscar playlist" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <HoverList className="check-list" style={{ maxHeight: 380 }}>
-          {(kids.get(null) ?? []).map((c) => row(c, 0, false))}
+          {loadError ? <div className="muted" style={{ padding: 12 }}>No se pudieron cargar las cajas. Intenta de nuevo.</div> : (kids.get(null) ?? []).map((c) => row(c, 0, false))}
         </HoverList>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span className="muted">
-            {sel.size ? <><b className="num" style={{ color: 'var(--text)' }}>{count?.toLocaleString('es-AR') ?? '…'}</b> temas distintos en {sel.size} {sel.size === 1 ? 'selección' : 'selecciones'}</> : 'Marcá al menos una caja'}
+            {sel.size ? countError ? 'Recuento no disponible' : <><b className="num" style={{ color: 'var(--text)' }}>{count?.toLocaleString('es-AR') ?? '…'}</b> temas distintos en {sel.size} {sel.size === 1 ? 'selección' : 'selecciones'}</> : 'Marca al menos una caja'}
           </span>
           <div style={{ flex: 1 }} />
           {editing && (

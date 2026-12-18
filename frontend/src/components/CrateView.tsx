@@ -84,6 +84,7 @@ export function CrateView() {
   const setMode = useCallback((m: Mode) => { setModeState(m); setChart(false) }, [])
   const [filters, setFilters] = useState<Filters>({})
   const [tracks, setTracks] = useState<Track[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [sort, setSortState] = useState<[SortKey, 1 | -1]>(loadSort)
   const setSort = useCallback((s: [SortKey, 1 | -1]) => {
     setSortState(s)
@@ -104,9 +105,10 @@ export function CrateView() {
   useEffect(() => { try { localStorage.setItem('batea.mode', mode) } catch { /* sin storage */ } }, [mode])
   useEffect(() => {
     let alive = true
+    setLoadError(null)
     api.tracks(crateId, filters).then((t) => {
       if (alive) setTracks(t)
-    }).catch((e) => { if (alive) toast(e.message, 'error') })
+    }).catch((e) => { if (alive) { setLoadError(e.message); toast(e.message, 'error') } })
     return () => { alive = false }
   }, [crateId, filters, libraryVersion, toast])
 
@@ -269,7 +271,7 @@ export function CrateView() {
           <Item onClick={run(() => openTagger(sorted, crate.name))} disabled={!sorted.length} hint="Etiquetar estos temas con el teclado">Etiquetar en tanda</Item>
           <Item onClick={run(() => listenQuality(sorted.filter((t) => t.online).map((t) => t.id), false, 'Todo al día: ningún archivo cambió'))}
             disabled={tracks === null} hint="Analiza los temas de esta lista que todavía no tienen nota de calidad">Revisar calidad</Item>
-          <Item onClick={run(() => setExportOpen(true))} hint="Elegí a qué programa exportar las cajas">Exportar…</Item>
+          <Item onClick={run(() => setExportOpen(true))} hint="Elige a qué programa exportar las cajas">Exportar…</Item>
           {dir && <Item onClick={run(() => api.revealFolder(dir.path))} disabled={dir.off} hint={dir.off ? 'El disco está desconectado' : dir.path}>{mostrarEnGestor()}</Item>}
           {editable && (
             <>
@@ -302,7 +304,7 @@ export function CrateView() {
                 <Chip icon={<IconList size={13} />} n={tracks.length.toLocaleString('es-AR')} unit={tracks.length === 1 ? 'tema' : 'temas'} />
                 {stats && stats.min ? <Chip icon={<IconGauge size={13} />} n={Math.round(stats.min) === Math.round(stats.max) ? Math.round(stats.min) : `${Math.round(stats.min)}–${Math.round(stats.max)}`} unit="BPM" /> : null}
               </HeadMeta>
-            ) : 'Cargando…'}
+            ) : loadError ? 'No se pudo cargar' : 'Cargando…'}
           </div>
           </div>
         </div>
@@ -329,7 +331,7 @@ export function CrateView() {
             <IconListPlus size={15} /> <span className="lbl">Crear set</span>
           </button>}
       </div>
-      {tracks === null ? <div className="empty">Cargando temas…</div> :
+      {tracks === null ? <div className="empty">{loadError ? 'No se pudieron cargar los temas. Intenta de nuevo.' : 'Cargando temas…'}</div> :
         chart ? <SetChart tracks={chartTracks} orderNote={null} session={isSession}
           repeats={isSession && plays?.length ? chartTracks.length - new Set(chartTracks.map((t) => t.id)).size : 0}
           onReorder={crate.kind === 'user' || crate.kind === 'playlist' ? reorder : undefined}

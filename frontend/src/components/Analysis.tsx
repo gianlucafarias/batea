@@ -20,7 +20,7 @@ const HINT: Record<Exclude<AState, null>, string> = {
   queued: 'Se analiza cuando termine el que está en curso',
   pending: 'Sin BPM, tono ni energía',
   error: 'No se pudo leer el archivo',
-  rb: 'Analizalo en rekordbox y sincronizá',
+  rb: 'Analízalo en rekordbox y sincroniza',
 }
 
 export function AnalysisBadge({ t }: { t: Pick<Track, 'id' | 'unanalyzed'> }) {
@@ -40,7 +40,7 @@ export function AnalysisNotice({ t, online }: { t: Pick<Track, 'id' | 'unanalyze
     queued: ['En la fila…', ''],
     pending: ['Sin analizar', ''],
     error: ['No se pudo analizar', ''],
-    rb: ['Sin analizar en rekordbox', 'Analizalo ahí y sincronizá'],
+    rb: ['Sin analizar en rekordbox', 'Analízalo ahí y sincroniza'],
   }[st]
   return (
     <div className={`anotice ${st}`}>

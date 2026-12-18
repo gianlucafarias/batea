@@ -24,6 +24,15 @@ export function errorMostrarArchivo(p: Plataforma = PLATAFORMA): string {
   return p === 'windows' ? 'No pude mostrar el archivo en el Explorador.' : 'No pude mostrar el archivo en Finder.'
 }
 
+export function errorMostrarCarpeta(p: Plataforma = PLATAFORMA): string {
+  return p === 'windows' ? 'No pude mostrar la carpeta en el Explorador.' : 'No pude mostrar la carpeta en Finder.'
+}
+
+/** Dónde queda el registro del motor (lo que lee el que arma el reporte si Batea no abre). */
+export function rutaLog(p: Plataforma = PLATAFORMA): string {
+  return p === 'windows' ? '%LOCALAPPDATA%\\Batea\\Logs\\Batea.log' : '~/Library/Logs/Batea.log'
+}
+
 /** Etiquetas de atajos (las que se ven en pantalla). */
 export function atajo(accion: 'guardar' | 'deshacer' | 'volver', p: Plataforma = PLATAFORMA): string {
   if (p === 'windows') return { guardar: 'Ctrl+S', deshacer: 'Ctrl+Z', volver: 'Alt+←' }[accion]

@@ -164,10 +164,12 @@ export function SessionsStats() {
   // el historial es tuyo entero: el universo activo (armado con algunas playlists) dejaba afuera años de sesiones
   const [allMusic, setAllMusic] = useState(true)
   const [st, setSt] = useState<SessionStats | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let alive = true
-    api.sessionStats(year, allMusic).then((r) => alive && setSt(r)).catch((e) => toast((e as Error).message, 'error'))
+    setFailed(false)
+    api.sessionStats(year, allMusic).then((r) => alive && setSt(r)).catch((e) => { if (alive) { setFailed(true); toast((e as Error).message, 'error') } })
     return () => { alive = false }
   }, [year, allMusic, libraryVersion, toast])
 
@@ -194,10 +196,10 @@ export function SessionsStats() {
           <button className={!allMusic ? 'on' : ''} onClick={() => setAllMusic(false)} title="Solo las sesiones donde la mayoría de los temas son del universo activo">Solo tu universo</button>
         </Seg>
       </div>
-      {!st ? <div className="empty">Leyendo tu historial…</div> : !s || s.sessions === 0 ? (
+      {failed ? <div className="empty">No se pudo leer el historial. Intenta de nuevo.</div> : !st ? <div className="empty">Leyendo tu historial…</div> : !s || s.sessions === 0 ? (
         <div className="empty">
           <h3>No hay sesiones para mostrar</h3>
-          <p>{!allMusic && st.universe ? 'Ninguna sesión tiene mayoría de temas de tu universo. Probá con «Todo el historial».' : 'Cuando toques con rekordbox, tus sesiones del historial aparecen acá.'}</p>
+          <p>{!allMusic && st.universe ? 'Ninguna sesión tiene mayoría de temas de tu universo. Prueba con «Todo el historial».' : 'Cuando toques con rekordbox, tus sesiones del historial aparecen aquí.'}</p>
         </div>
       ) : (
         <div className="setchart ss">
@@ -224,11 +226,11 @@ export function SessionsStats() {
 
           <div className="ss-grid">
             <TrackList title="Tus temas de peak" hint="" items={st.peak_tracks} suffix={(t) => `${t.count}×`} />
-            <TrackList title="Con qué abrís" hint="" items={st.openers} suffix={(t) => `${t.count}×`} />
-            <TrackList title="Con qué cerrás" hint="" items={st.closers} suffix={(t) => `${t.count}×`} />
+            <TrackList title="Con qué abres" hint="" items={st.openers} suffix={(t) => `${t.count}×`} />
+            <TrackList title="Con qué cierras" hint="" items={st.closers} suffix={(t) => `${t.count}×`} />
             <TrackList title="Los tocabas seguido y ya no" hint="En 3 o más sesiones, y la última hace más de 6 meses." items={st.forgotten} suffix={(t) => (t.last ? fmtDate(t.last) : '')} />
             <section className="card ss-list ss-wide">
-              <h3>Pasadas que más repetís</h3>
+              <h3>Pasadas que más repites</h3>
                             {st.pairs.length === 0 ? <p className="faint">Todavía ninguna pasada se repite.</p> : (
                 <ol>
                   {st.pairs.map((p) => (

@@ -46,7 +46,7 @@ function AnalysisOptions({ musicCount, qualityCount, musicDisabledReason = 'Ya e
     <dialog ref={ref} className="modal analyze-dialog" aria-labelledby="analyze-title" aria-describedby="analyze-summary"
       onCancel={(e) => { e.preventDefault(); resolve(null) }}
       onKeyDown={(e) => e.stopPropagation()}>
-      <h2 id="analyze-title">¿Qué querés analizar?</h2>
+      <h2 id="analyze-title">¿Qué quieres analizar?</h2>
       <form onSubmit={(e) => { e.preventDefault(); confirm() }}>
         <div className="analyze-options">
           {OPTIONS.map(({ kind, title, detail }) => (

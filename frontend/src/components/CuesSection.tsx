@@ -43,7 +43,7 @@ export function CuesSection() {
       </div>
       {!xml && (
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-          En rekordbox: <b>File → Export Collection in xml format</b>, y elegí ese archivo. Batea solo lo lee.
+          En rekordbox: <b>File → Export Collection in xml format</b>, y elige ese archivo. Batea solo lo lee.
         </div>
       )}
       {result && result.mapping.compared > 0 && (
@@ -54,7 +54,7 @@ export function CuesSection() {
         </div>
       )}
       {result && result.not_found > 0 && (
-        <div className="muted" style={{ fontSize: 12.5 }}>{fmt(result.not_found)} temas del XML no están en Batea (sincronizá rekordbox y volvé a traerlo).</div>
+        <div className="muted" style={{ fontSize: 12.5 }}>{fmt(result.not_found)} temas del XML no están en Batea (sincroniza rekordbox y vuelve a traerlo).</div>
       )}
     </div>
   )

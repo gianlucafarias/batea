@@ -180,7 +180,7 @@ export default function App() {
       <EditTrackDialog />
       <Tour />
       <Toasts />
-      {dragging && <div className="drop-ov"><div><h2>Soltá para traer a Batea</h2><div className="muted">Temas sueltos o carpetas enteras.</div></div></div>}
+      {dragging && <div className="drop-ov"><div><h2>Suelta para traer a Batea</h2><div className="muted">Temas sueltos o carpetas enteras.</div></div></div>}
     </div>
   )
 }

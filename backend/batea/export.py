@@ -15,27 +15,27 @@ TARGET_IDS = ("rekordbox", "traktor", "serato", "m3u")
 _TARGETS = {
     "rekordbox": dict(
         label="rekordbox", format="XML",
-        carries=["Las cajas, en orden", "Rating, comentario y color", "BPM y tono", "Tus etiquetas, en el comentario (si lo marcás)"],
+        carries=["Las cajas, en orden", "Rating, comentario y color", "BPM y tono", "Tus etiquetas, en el comentario (si lo marcas)"],
         loses=["Cues y grillas"],
-        how_to_load="En rekordbox: Preferences → Bridge → Imported Library, y elegí el archivo. Las cajas aparecen en «rekordbox xml», en la barra lateral.",
+        how_to_load="En rekordbox: Preferences → Bridge → Imported Library, y elige el archivo. Las cajas aparecen en «rekordbox xml», en la barra lateral.",
     ),
     "traktor": dict(
         label="Traktor", format="NML",
         carries=["Las cajas y carpetas, en orden", "Título, artista, género y comentario", "BPM, tono y rating"],
         loses=["Cues, loops y grillas", "Etiquetas, color y energía"],
-        how_to_load="En Traktor: clic derecho en Playlists → Import Playlist, y elegí el archivo. Después guardá la colección.",
+        how_to_load="En Traktor: clic derecho en Playlists → Import Playlist, y elige el archivo. Después guarda la colección.",
     ),
     "serato": dict(
         label="Serato", format="M3U8",
         carries=["Cada caja como una lista, en orden"],
         loses=["Cues y grillas", "Etiquetas, rating y comentarios", "Las carpetas de cajas (quedan como carpetas en el disco)"],
-        how_to_load="Arrastrá el archivo .m3u8 a la columna de crates de Serato.",
+        how_to_load="Arrastra el archivo .m3u8 a la columna de crates de Serato.",
     ),
     "m3u": dict(
         label="Otro programa (M3U)", format="M3U8",
         carries=["Cada caja como una lista, en orden", "Artista, título y duración"],
         loses=["BPM, tono, cues y etiquetas"],
-        how_to_load="Arrastralo a cualquier programa que acepte listas M3U.",
+        how_to_load="Arrástralo a cualquier programa que acepte listas M3U.",
     ),
 }
 

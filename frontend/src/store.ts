@@ -244,7 +244,7 @@ export const useApp = create<State>((set, get) => ({
     get().bump()
   },
   openTagger: (tracks, title) => {
-    if (!tracks.length) { get().toast('No hay temas para etiquetar acá', 'error'); return }
+    if (!tracks.length) { get().toast('No hay temas para etiquetar aquí', 'error'); return }
     const s = get()
     set({ tagger: { tracks, title, back: { view: s.view === 'tagger' ? 'home' : s.view, crateId: s.crateId } }, view: 'tagger', selectedId: null })
   },
@@ -339,7 +339,7 @@ export const useAudioExport = create<{ running: boolean }>(() => ({ running: fal
 
 export function playbackBlocked(): boolean {
   if (!useAudioExport.getState().running) return false
-  useApp.getState().toast('Esperá a que termine la exportación para reproducir.')
+  useApp.getState().toast('Espera a que termine la exportación para reproducir.')
   return true
 }
 

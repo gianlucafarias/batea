@@ -126,13 +126,13 @@ def _invalid_name(name: str) -> bool:
 def _target(body: StartExport) -> Path:
     name = body.name.strip()
     if not name or name in {".", ".."} or _invalid_name(name) or len(name.encode("utf-8")) > 250:
-        raise HTTPException(400, "Elegí un nombre de archivo válido.")
+        raise HTTPException(400, "Elige un nombre de archivo válido.")
     try:
         folder = Path(body.folder.strip()).expanduser()
     except RuntimeError as exc:
-        raise HTTPException(400, "Ingresá una carpeta con su ruta completa.") from exc
+        raise HTTPException(400, "Ingresa una carpeta con su ruta completa.") from exc
     if not folder.is_absolute() or "\0" in str(folder):
-        raise HTTPException(400, "Ingresá una carpeta con su ruta completa.")
+        raise HTTPException(400, "Ingresa una carpeta con su ruta completa.")
     return folder / f"{name}{EXTENSIONS[body.format]}"
 
 
@@ -179,7 +179,7 @@ def start(body: StartExport) -> dict:
             _job = job
             return {"job": job.id}
         except FileExistsError as exc:
-            raise HTTPException(409, "Ya hay un archivo con ese nombre. Elegí otro.") from exc
+            raise HTTPException(409, "Ya hay un archivo con ese nombre. Elige otro.") from exc
         except Exception as exc:
             try:
                 if audio is not None:

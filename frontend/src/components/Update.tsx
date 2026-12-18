@@ -14,7 +14,7 @@ export function UpdateScreen({ info }: { info: UpdateInfo }) {
     try {
       const u = await api.update(true)
       if (!u.must_update) { window.location.reload(); return }
-      setMsg(u.online === false ? 'No pude conectarme para comprobarlo.' : 'Todavía es la versión vieja. Instalá la nueva y abrila de nuevo.')
+      setMsg(u.online === false ? 'No pude conectarme para comprobarlo.' : 'Todavía es la versión vieja. Instala la nueva y ábrela de nuevo.')
     } catch { setMsg('No pude conectarme para comprobarlo.') }
     setBusy(false)
   }
@@ -26,7 +26,7 @@ export function UpdateScreen({ info }: { info: UpdateInfo }) {
         <div className="splash-name">batea</div>
         <p className="splash-msg">Hay que actualizar Batea para seguir.</p>
         <p className="splash-sub">
-          Tenés la versión {info.current} y la mínima ahora es la {info.min_version}.
+          Tienes la versión {info.current} y la mínima ahora es la {info.min_version}.
           {info.latest && info.latest !== info.min_version ? ` La última es la ${info.latest}.` : ''} Tu librería y tus datos no se tocan.
         </p>
         {info.notes && <p className="splash-sub" style={{ whiteSpace: 'pre-line' }}>{info.notes}</p>}

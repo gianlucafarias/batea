@@ -17,7 +17,7 @@ import { LiveWaveform, useWaveform } from './Waveform'
 import { GlyphSwap, HoverList } from '../lib/fluidHover'
 import { Seg } from '../lib/Seg'
 import '../mixpicker.css'
-import { mostrarEnGestor } from '../plataforma'
+import { errorMostrarArchivo, mostrarEnGestor } from '../plataforma'
 
 
 const REL_LABEL = { mix: 'Mezcla bien con', mashup: 'Mashup con', similar: 'Misma vibra que', history: 'Lo tocaste con', avoid: 'No va con' } as const
@@ -132,9 +132,13 @@ function RelationPicker({ seed, onDone }: { seed: TrackDetail; onDone: () => voi
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { ref.current?.focus() }, [])
   useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return }
-    const t = setTimeout(() => api.tracks('all', { q }).then((r) => setResults(r.filter((x) => x.id !== seed.id).slice(0, 12))), 200)
-    return () => clearTimeout(t)
+    setResults([])
+    if (q.trim().length < 2) return
+    let alive = true
+    const t = setTimeout(() => {
+      api.tracks('all', { q }).then((r) => { if (alive) setResults(r.filter((x) => x.id !== seed.id).slice(0, 12)) }).catch(() => {})
+    }, 200)
+    return () => { alive = false; clearTimeout(t) }
   }, [q, seed.id])
   return (
     <div className="card" style={{ padding: 12, gap: 10 }}>
@@ -230,7 +234,7 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
     <aside className="tpanel" key={d.id}>
       <div className="tpanel-head">
         <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
-          {d.online && <button className="btn ghost sm icon" title={mostrarEnGestor()} aria-label={mostrarEnGestor()} onClick={() => api.reveal(d.id)}><IconFinder size={14} /></button>}
+          {d.online && <button className="btn ghost sm icon" title={mostrarEnGestor()} aria-label={mostrarEnGestor()} onClick={() => { api.reveal(d.id).catch(() => toast(errorMostrarArchivo(), 'error')) }}><IconFinder size={14} /></button>}
           <button className="btn ghost sm icon" title="Cerrar" aria-label="Cerrar" onClick={() => select(null)}><IconX size={15} /></button>
         </div>
       </div>
@@ -338,7 +342,7 @@ export function TrackPanel({ id: selectedId }: { id: number | null }) {
 
         <div className="section">
           <span className="eyebrow">Notas</span>
-          <textarea className="input" rows={2} placeholder="Escribí algo…" value={notes}
+          <textarea className="input" rows={2} placeholder="Escribe algo…" value={notes}
             onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (d.notes ?? '') && update({ notes })} />
         </div>
 

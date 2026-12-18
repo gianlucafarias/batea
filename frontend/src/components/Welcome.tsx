@@ -5,7 +5,7 @@ import logoSerato from '../assets/logos/serato.png'
 import logoTraktor from '../assets/logos/traktor.png'
 import { CORE_SOURCES, isActiveJob, isQueuedJob, legacyRekordbox, missingSource, pickSourcePath, sourceLabel, syncJobSource } from '../sources'
 import { spring, usePresence } from '../lib/motion'
-import { buscarEnTodo, equipo, pideAutorizacion } from '../plataforma'
+import { buscarEnTodo, equipo, pideAutorizacion, rutaLog } from '../plataforma'
 import { nombreElegida } from '../rutas'
 import { useApp } from '../store'
 import type { Job } from '../types'
@@ -24,7 +24,7 @@ export function Splash({ error, onRetry }: { error: boolean; onRetry: () => void
         {error ? (
           <>
             <p className="splash-msg">No pude conectar con el motor de Batea.</p>
-            <p className="splash-sub">Si vuelve a pasar, cerrala y abrila de nuevo. El detalle queda en ~/Library/Logs/Batea.log.</p>
+            <p className="splash-sub">Si vuelve a pasar, ciérrala y ábrela de nuevo. El detalle queda en {rutaLog()}.</p>
             <button className="btn primary" onClick={onRetry}>Reintentar</button>
           </>
         ) : (
@@ -42,14 +42,14 @@ export function Splash({ error, onRetry }: { error: boolean; onRetry: () => void
 interface Slide { id: string; eyebrow: string; title: string; body: string; art: ReactNode }
 
 const SLIDES: Slide[] = [
-  { id: 'bateas', eyebrow: 'Bateas', title: 'Tu librería, como una batea de discos.', body: 'Hojeás las cajas con sus carátulas, filtrás por tono, BPM y energía, y armás las tuyas. Lee rekordbox, Traktor o Serato sin cambiarles nada.', art: <ArtCrates /> },
-  { id: 'tagger', eyebrow: 'Etiquetado rápido', title: 'Un tema en segundos, sin tocar el mouse.', body: 'Escuchás y etiquetás con el teclado: energía, puntaje, intro, outro. También en tanda.', art: <ArtKeys /> },
-  { id: 'map', eyebrow: 'Mapa', title: 'Tu música como una constelación.', body: 'Cada tema es una estrella. Los que mezclás juntos forman racimos. Y la rueda Camelot de siempre.', art: <ArtMap /> },
-  { id: 'mix', eyebrow: 'Probar mezcla', title: 'Probá la mezcla antes de la noche.', body: 'Dos temas alineados por la grilla: elegís en qué compás entra el segundo y escuchás el cruce. Está en «Probar mezcla», o con la tecla M.', art: <ArtMix /> },
-  { id: 'suggest', eyebrow: 'Qué poner después', title: 'Sugerencias que aprenden de cómo mezclás.', body: 'Combinan tono, BPM y energía con tu historial. Cada una te dice por qué aparece.', art: <ArtSuggest /> },
-  { id: 'universes', eyebrow: 'Universos', title: 'Un universo para cada tipo de noche.', body: 'Limitá Batea a las playlists y carpetas que elijas: techno, cumbia, casamientos. No borra nada.', art: <ArtUniverses /> },
+  { id: 'bateas', eyebrow: 'Bateas', title: 'Tu librería, como una batea de discos.', body: 'Hojeas las cajas con sus carátulas, filtras por tono, BPM y energía, y armas las tuyas. Lee rekordbox, Traktor o Serato sin cambiarles nada.', art: <ArtCrates /> },
+  { id: 'tagger', eyebrow: 'Etiquetado rápido', title: 'Un tema en segundos, sin tocar el mouse.', body: 'Escuchas y etiquetas con el teclado: energía, puntaje, intro, outro. También en tanda.', art: <ArtKeys /> },
+  { id: 'map', eyebrow: 'Mapa', title: 'Tu música como una constelación.', body: 'Cada tema es una estrella. Los que mezclas juntos forman racimos. Y la rueda Camelot de siempre.', art: <ArtMap /> },
+  { id: 'mix', eyebrow: 'Probar mezcla', title: 'Prueba la mezcla antes de la noche.', body: 'Dos temas alineados por la grilla: eliges en qué compás entra el segundo y escuchas el cruce. Está en «Probar mezcla», o con la tecla M.', art: <ArtMix /> },
+  { id: 'suggest', eyebrow: 'Qué poner después', title: 'Sugerencias que aprenden de cómo mezclas.', body: 'Combinan tono, BPM y energía con tu historial. Cada una te dice por qué aparece.', art: <ArtSuggest /> },
+  { id: 'universes', eyebrow: 'Universos', title: 'Un universo para cada tipo de noche.', body: 'Limita Batea a las playlists y carpetas que elijas: techno, cumbia, casamientos. No borra nada.', art: <ArtUniverses /> },
   { id: 'found', eyebrow: 'Música nueva', title: 'También encuentra la música que no está en ningún programa.', body: `Busca sola en tu ${equipo()} y en cada disco que conectes. El análisis lo haces cuando quieras, de a un tema por vez.`, art: <ArtFolders /> },
-  { id: 'ai', eyebrow: 'Con tu IA', title: 'Hablá con tu librería.', body: 'Conectá Claude, Codex o Cursor y preguntales por tus sesiones o pedile sets.', art: <ArtAI /> },
+  { id: 'ai', eyebrow: 'Con tu IA', title: 'Habla con tu librería.', body: 'Conecta Claude, Codex o Cursor y pregúntales por tus sesiones o pídele sets.', art: <ArtAI /> },
 ]
 
 const SLIDE_MS = 8500
@@ -128,7 +128,7 @@ function SetupScreen({ onStart, busy }: { onStart: (plan: SetupPlan) => void; bu
       <main className="su-body">
           <div className="su-head">
             <h1>Bienvenido a Batea</h1>
-            <p>Marcá de dónde traer tu música. Hasta que toques Empezar, Batea no lee nada.</p>
+            <p>Marca de dónde traer tu música. Hasta que toques Empezar, Batea no lee nada.</p>
           </div>
           <section className="su-cards" aria-label="Qué traer">
             {sources.map((source) => {
@@ -175,7 +175,7 @@ function SetupScreen({ onStart, busy }: { onStart: (plan: SetupPlan) => void; bu
             </div>
           </section>
           <div className="su-foot">
-            <span className="faint">Podés marcar más de uno. Batea solo lee.</span>
+            <span className="faint">Puedes marcar más de uno. Batea solo lee.</span>
             <button className="btn primary wl-cta" disabled={locked || (search === 'folder' && !path)} onClick={() => nothing ? setConfirming(true) : onStart(plan)}>
               {nothing ? 'Lo haré después' : 'Empezar'}
             </button>
@@ -186,8 +186,8 @@ function SetupScreen({ onStart, busy }: { onStart: (plan: SetupPlan) => void; bu
           onKeyDown={(e) => { if (e.key === 'Escape' && !busy) setConfirming(false) }}>
           <div className="modal su-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="su-confirm-t" aria-describedby="su-confirm-d">
             <div>
-              <h2 id="su-confirm-t">¿Lo dejás para después?</h2>
-              <p id="su-confirm-d" className="muted">Sin música, Bateas, Mapa y Sugerencias quedan vacías. Podés traerla después en Ajustes.</p>
+              <h2 id="su-confirm-t">¿Lo dejas para después?</h2>
+              <p id="su-confirm-d" className="muted">Sin música, Bateas, Mapa y Sugerencias quedan vacías. Puedes traerla después en Ajustes.</p>
             </div>
             <div className="wl-cta-row">
               <button className="btn ghost" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Volver</button>
@@ -295,9 +295,9 @@ function LoadingPanel({ load, plan, finish }: { load: Load; plan: SetupPlan; fin
   if (done) {
     title = failed ? 'Algo no se pudo leer' : empty ? 'Batea quedó vacía, por ahora' : 'Tu librería está lista'
     sub = failed
-      ? 'Probá de nuevo en Ajustes o en «Analizar e importar».'
+      ? 'Prueba de nuevo en Ajustes o en «Analizar e importar».'
       : empty
-        ? 'Traé música en Ajustes o en «Analizar e importar».'
+        ? 'Trae música en Ajustes o en «Analizar e importar».'
         : `${fmt(tracks)} temas${local ? `, ${fmt(local)} fuera de tus programas` : ''}.`
   }
   const progress = done ? 1 : active?.progress ?? 0
@@ -433,7 +433,7 @@ export function Welcome({ mode }: { mode: 'first' | 'replay' }) {
 
       <footer className="wl-foot">
         {mode === 'replay'
-          ? <div className="wl-replay muted">La volvés a ver desde la barra lateral.</div>
+          ? <div className="wl-replay muted">La vuelves a ver desde la barra lateral.</div>
           : <LoadingPanel load={load} plan={run?.plan ?? (demo === 'empty' ? { sources: [], search: 'none', path: null } : DEMO_PLAN)} finish={(to) => void finish(to)} />}
       </footer>
     </div>

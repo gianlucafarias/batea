@@ -496,7 +496,7 @@ def delete_crate(cid: int) -> dict:
     """Borra una caja o carpeta propia. Las cajas de una carpeta borrada no se pierden: vuelven a Mostrador."""
     with db.conn() as c:
         if not c.execute("SELECT 1 FROM crates WHERE id=? AND rb_id IS NULL", (cid,)).fetchone():
-            raise HTTPException(400, "Las cajas de rekordbox, Traktor o Serato se borran en su programa (acá podés ocultarlas)")
+            raise HTTPException(400, "Las cajas de rekordbox, Traktor o Serato se borran en su programa (aquí puedes ocultarlas)")
         c.execute("UPDATE crates SET parent_id=NULL WHERE parent_id=? AND rb_id IS NULL", (cid,))
         c.execute("DELETE FROM crates WHERE id=? AND rb_id IS NULL", (cid,))
     return {"ok": True}
@@ -1363,7 +1363,7 @@ def import_cues_xml(body: CuesXmlIn) -> dict:
     """Trae la grilla y las cues exactas del XML que exporta rekordbox (File → Export Collection in xml format)."""
     p = Path(body.path).expanduser()
     if not p.is_file() or p.suffix.lower() != ".xml":
-        raise HTTPException(400, "Elegí el archivo .xml que exportó rekordbox")
+        raise HTTPException(400, "Elige el archivo .xml que exportó rekordbox")
     if p.stat().st_size > 800_000_000:
         raise HTTPException(400, "El archivo es demasiado grande")
     with db.conn() as c:

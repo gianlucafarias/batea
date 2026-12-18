@@ -44,7 +44,7 @@ export function UpdatePill() {
         <div className="upd-pop" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation() }}>
           <div className="upd-head">
             <b>Batea {latest}</b>
-            <Pill>Tenés la {update.current}</Pill>
+            <Pill>Tienes la {update.current}</Pill>
           </div>
           {st.state === 'downloading' && (
             <div className="uc-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
@@ -55,8 +55,8 @@ export function UpdatePill() {
               <p>{st.message || 'Instalando…'}</p>
             </>
           )}
-          {ready && <p>Reiniciá Batea para terminar de instalar la {latest}. Tu librería y tus datos no se tocan.</p>}
-          {failed && <p className="upd-err">{st.error ?? 'Probá de nuevo o bajala a mano.'}</p>}
+          {ready && <p>Reinicia Batea para terminar de instalar la {latest}. Tu librería y tus datos no se tocan.</p>}
+          {failed && <p className="upd-err">{st.error ?? 'Prueba de nuevo o descárgala a mano.'}</p>}
           {update.notes && !busy && (
             <div className="upd-notes-box">
               <span className="upd-label">Qué trae</span>

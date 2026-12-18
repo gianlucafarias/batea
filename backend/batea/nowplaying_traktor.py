@@ -14,7 +14,7 @@ from .sources.traktor import _FACTORY_DIRS
 
 APP = "traktor"
 LABEL = "Traktor"
-_NOTE = "Activá Broadcasting en Traktor para saber qué suena"
+_NOTE = "Activa Broadcasting en Traktor para saber qué suena"
 _PROCESS_PATTERN = r"(^|/)traktor[^/]*[.]app/Contents/MacOS/traktor|^traktor( pro)?( [34])?$"
 _IGNORE_PREFIXES = ("/applications/", "/system/", "/library/", "/usr/", "/private/var/") + plataforma.prefijos_sistema()
 _AUDIO_EXTS = config.AUDIO_EXTS | {".aac", ".oga", ".opus", ".wma"}

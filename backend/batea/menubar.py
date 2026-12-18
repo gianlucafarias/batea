@@ -90,7 +90,7 @@ class Panel(NSObject):
         root.addSubview_(self.other)
         y -= 30
         sub = _label(NSMakeRect(14, y, W - 28, 16), 10.5, True, dim)
-        sub.setStringValue_("PARA PONER DESPUÉS  ·  arrastrá un tema al deck")
+        sub.setStringValue_("Para poner después  ·  arrastra un tema al deck")
         root.addSubview_(sub)
 
         list_top = y - 6
@@ -218,15 +218,15 @@ class Panel(NSObject):
         elif data.get("enabled") is False:
             self.hdr.setStringValue_("SONANDO AHORA")
             self.nowTitle.setStringValue_("Está apagado")
-            self.nowMeta.setStringValue_("Prendelo en Batea → Ajustes → Programas")
+            self.nowMeta.setStringValue_("Actívalo en Batea → Ajustes → Programas")
         elif not data.get("app"):
             self.hdr.setStringValue_("SONANDO AHORA")
             self.nowTitle.setStringValue_(note or "No hay ningún programa abierto")
-            self.nowMeta.setStringValue_("Abrí rekordbox, Serato o Traktor y cargá un tema")
+            self.nowMeta.setStringValue_("Abre rekordbox, Serato o Traktor y carga un tema")
         elif not data.get("now"):
             self.hdr.setStringValue_(f"{label.upper()}")
             self.nowTitle.setStringValue_("Todavía no detecto ningún tema")
-            self.nowMeta.setStringValue_(note or f"Cargá un tema en un deck de {label}")
+            self.nowMeta.setStringValue_(note or f"Carga un tema en un deck de {label}")
         else:
             self.now = data["now"]
             self.recs = data.get("recs") or []

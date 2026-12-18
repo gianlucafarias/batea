@@ -183,7 +183,7 @@ export function Sidebar() {
           <span className="eyebrow">Mis cajas</span>
           <button className="btn ghost sm icon" title="Nueva caja" aria-label="Nueva caja" onClick={newCrate}><IconPlus size={14} /></button>
         </div>
-        {mine.length === 0 && <div className="faint" style={{ padding: '2px 10px 6px 32px', fontSize: 11.5 }}>Todavía no tenés cajas.</div>}
+        {mine.length === 0 && <div className="faint" style={{ padding: '2px 10px 6px 32px', fontSize: 11.5 }}>Todavía no tienes cajas.</div>}
         {mine.map((c) => (
           <div key={c.id} role="button" tabIndex={0} data-fh className={`tree-row${view === 'crate' && crateId === String(c.id) ? ' on' : ''}`} onClick={() => go('crate', String(c.id))}>
             <span style={{ width: 12 }} />

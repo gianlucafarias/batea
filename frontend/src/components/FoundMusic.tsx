@@ -5,7 +5,7 @@ import { esCasa, partes, topOf } from '../rutas'
 import { hasMusicWork, useApp } from '../store'
 import type { DiscoverState, FoundFolder } from '../types'
 import { IconAudio, IconCheck, IconCircleCheck, IconClock, IconDrive, IconFinder, IconFolder, IconLaptop, IconSearch, IconSync } from './icons'
-import { equipo } from '../plataforma'
+import { equipo, errorMostrarCarpeta } from '../plataforma'
 
 interface Group { top: string; count: number; analyzed: number; offline: number; pendingIds: number[]; folders: FoundFolder[] }
 
@@ -43,6 +43,7 @@ function ago(iso: string): string {
 }
 
 function Actions({ folder, offline, pendingIds, onIgnore }: { folder: string; offline: boolean; pendingIds: number[]; onIgnore: () => void }) {
+  const toast = useApp((s) => s.toast)
   const analyzeTracks = useApp((s) => s.analyzeTracks)
   const busy = useApp(hasMusicWork)
   const mac = esCasa(folder)
@@ -61,7 +62,7 @@ function Actions({ folder, offline, pendingIds, onIgnore }: { folder: string; of
             : <Pill tone="ok" icon={<IconCheck size={13} />} title="Todos los temas ya están analizados">Al día</Pill>}
       </span>
       <span className="fm-qs">
-        <button className="btn sm ghost fm-quiet" onClick={(e) => { e.stopPropagation(); api.revealFolder(folder).catch(() => {}) }} disabled={offline}><IconFinder size={14} /> Mostrar</button>
+        <button className="btn sm ghost fm-quiet" onClick={(e) => { e.stopPropagation(); api.revealFolder(folder).catch(() => toast(errorMostrarCarpeta(), 'error')) }} disabled={offline}><IconFinder size={14} /> Mostrar</button>
         <button className="btn sm ghost fm-quiet" onClick={(e) => { e.stopPropagation(); onIgnore() }} title="Saca la carpeta de Batea y no la vuelve a revisar">No es música</button>
       </span>
     </>

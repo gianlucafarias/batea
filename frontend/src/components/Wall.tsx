@@ -33,7 +33,7 @@ export function Wall({ tracks, multi, onPick }: { tracks: Track[]; multi?: Set<n
   const v = useVirtualizer({ count: rows, getScrollElement: () => ref.current, estimateSize: () => rowH, overscan: 3 })
   useEffect(() => { v.measure() }, [rowH]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!tracks.length) return <div className="empty"><h3>Nada por acá</h3></div>
+  if (!tracks.length) return <div className="empty"><h3>No hay temas</h3></div>
 
   return (
     <div className="wall" ref={ref}>

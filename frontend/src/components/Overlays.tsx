@@ -17,7 +17,7 @@ const FALLBACK_TARGET: ExportTarget = {
   id: 'rekordbox', label: 'rekordbox', available: true, reason: null, format: 'XML',
   carries: ['Las cajas, en orden', 'Rating, comentario y color', 'BPM y tono'],
   loses: ['Cues y grillas'],
-  how_to_load: 'En rekordbox: Preferences → Bridge → Imported Library, y elegí el archivo. Las cajas aparecen en «rekordbox xml», en la barra lateral.',
+  how_to_load: 'En rekordbox: Preferences → Bridge → Imported Library, y elige el archivo. Las cajas aparecen en «rekordbox xml», en la barra lateral.',
 }
 
 function lastTarget(): string | null {
@@ -127,8 +127,8 @@ export function ExportDialog() {
               <label className="export-opt">
                 <input type="checkbox" checked={withCues} onChange={(e) => setWithCues(e.target.checked)} />
                 <span>Llevar cues y grilla <b style={{ color: 'var(--accent)' }}>(en prueba)</b><br />
-                  <span className="muted note">Evita perderlas si rekordbox las pisa al importar. Probalo antes con una playlist chica.</span>
-                  {withCues && cuesXml === false && <span style={{ display: 'block', fontSize: 12, color: 'var(--accent)', marginTop: 4 }}>Falta el XML de rekordbox: saldrían sin grilla. Traelo en Ajustes → Programas.</span>}</span>
+                  <span className="muted note">Evita perderlas si rekordbox las pisa al importar. Pruébalo antes con una playlist chica.</span>
+                  {withCues && cuesXml === false && <span style={{ display: 'block', fontSize: 12, color: 'var(--accent)', marginTop: 4 }}>Falta el XML de rekordbox: saldrían sin grilla. Tráelo en Ajustes → Programas.</span>}</span>
               </label>
               <label className="export-opt">
                 <input type="checkbox" checked={keepPrevious} onChange={(e) => setKeepPrevious(e.target.checked)} />

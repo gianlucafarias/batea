@@ -4,7 +4,7 @@ import { Seg } from '../lib/Seg'
 export type MapMode = 'graph' | 'wheel'
 
 const MODES: [MapMode, string, string][] = [
-  ['graph', 'Constelación 3D', 'Los temas que tocás juntos quedan juntos'],
+  ['graph', 'Constelación 3D', 'Los temas que tocas juntos quedan juntos'],
   ['wheel', 'Rueda Camelot', 'Cada tono en su lugar de la rueda (A adentro, B afuera)'],
 ]
 

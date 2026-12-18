@@ -254,7 +254,7 @@ export function Tagger() {
           <div className="tg-row">
             <div className="tg-label" />
             <button className="faint" style={{ fontSize: 11.5 }} onClick={() => { setRebindMode(!rebindMode); setRebinding(null) }}>
-              {rebindMode ? (rebinding != null ? 'Presioná la letra nueva (Esc cancela)…' : 'Elegí una etiqueta, o salí con Listo') : 'Cambiar las letras de las etiquetas'}
+              {rebindMode ? (rebinding != null ? 'Presiona la letra nueva (Esc cancela)…' : 'Elige una etiqueta, o sal con Listo') : 'Cambiar las letras de las etiquetas'}
             </button>
           </div>
 
