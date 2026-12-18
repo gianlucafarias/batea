@@ -6,8 +6,9 @@ import unittest
 import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
-from batea import config, db, export, export_m3u, export_rekordbox, export_traktor, rutas
+from batea import config, db, export, export_m3u, export_rekordbox, export_traktor, plataforma, rutas
 from batea.sources.traktor import TraktorSource, _read_crates, location_to_path
 
 
@@ -186,7 +187,8 @@ class TargetsTests(unittest.TestCase):
         return {"kind": kind, "enabled": enabled, "found": found}
 
     def test_availability(self):
-        ts = {t["id"]: t for t in export.targets([self.src("rekordbox", found=True), self.src("traktor", enabled=True), self.src("serato")])}
+        with patch.object(plataforma, "ES_WINDOWS", False):   # el texto lleva «Mac» o «PC»; la parte de Windows está en test_windows_textos
+            ts = {t["id"]: t for t in export.targets([self.src("rekordbox", found=True), self.src("traktor", enabled=True), self.src("serato")])}
         self.assertTrue(ts["rekordbox"]["available"])
         self.assertTrue(ts["traktor"]["available"])
         self.assertFalse(ts["serato"]["available"])
